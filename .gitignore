@@ -1,0 +1,15 @@
+/target/
+**/AetherData/
+*.exe
+*.dll
+*.pdb
+*.lnk
+*.zip
+*.7z
+*.log
+.env
+.env.*
+/.idea/
+/.vscode/
+Thumbs.db
+Desktop.ini

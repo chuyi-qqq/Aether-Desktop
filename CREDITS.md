@@ -1,0 +1,53 @@
+# Aether Desktop · 来源与致谢
+
+Aether Desktop 0.4.6 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
+
+## 实际沿用的源码
+
+| 作者与项目 | 来源和许可 | 沿用与修改范围 |
+| --- | --- | --- |
+| fursonek / Smooth contributors | [Smooth 0.6.0 · f8599a8](https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f) · [GPL-3.0-only](LICENSE) | 桌面进程、任务栏管理、开始菜单、应用及托盘、系统采样、快捷键、设置与本地化等。保留上游 crate 名称，修改后的桌面软件以 Aether Desktop 名称分发 |
+| Smooth contributors | [smooth-compose](crates/compose)、[smooth-motion](crates/motion)、[smooth-shapes](crates/shapes) · MIT 或 Apache-2.0 | Windows 合成、动画与几何计算。这三个库保留上游双许可及各自的 LICENSE-MIT 和 LICENSE-APACHE |
+| Rust 社区及 Microsoft 等维护者 | [锁定依赖与许可正文](THIRD_PARTY.md) · [Cargo.lock](Cargo.lock) | windows-rs、Serde、TOML 及传递依赖等，按各自许可使用 |
+
+修改者为 Aether Desktop contributors。修改日期、文件范围和新增实现见 [修改清单](MODIFICATIONS.md)。本发行版提供构建所需的项目源码、资源、构建脚本和依赖锁文件。依赖由 Cargo 按锁文件获取。
+
+## 兼容的外部软件与协议
+
+- [Koimsurai / Arke](https://github.com/Koimsurai/Arke/tree/v0.15.2) 与 [Ray-lea / Argus](https://github.com/Ray-lea/Argus/tree/v0.9.2) 分别负责独立窗口、用户偏好、升级与许可。Aether 仅通过进程启动参数对接，未打包或链接这两款程序。感谢两组开发者与贡献者。参照 Arke 的[安装登记](https://github.com/Koimsurai/Arke/blob/v0.15.2/installer/arke.iss)和[启动参数](https://github.com/Koimsurai/Arke/blob/v0.15.2/crates/app/src/cli.rs)核对兼容性，未复制其源码。
+- [AMLL Dev / AMLL WS Connector](https://github.com/amll-dev/AMLL-WS-Connector) 与 [WebSocket 协议 V2](https://github.com/amll-dev/ws-protocol/blob/main/PROTOCOL_V2.md) 提供进度、状态和结构化歌词的互操作参考。旧版接收端已于 0.4.4 移除。感谢 [apoint123 / InfLink-rs](https://github.com/apoint123/inflink-rs) 和 [BetterNCM](https://github.com/std-microblock/BetterNCM) 社区。
+- 感谢 [MyDockFinder 常见问题指南](https://steamcommunity.com/sharedfiles/filedetails/?id=3420462868) 和 [mydockfinder / GitHub 讨论 #882](https://github.com/mydockfinder/mydockfinder-for-Win10-Win11/issues/882) 对桌面歌词联动的说明，以及 [ANYNC / TaskbarLyrics](https://github.com/ANYNC/TaskbarLyrics) 对网易云时间轴限制的记录。仅参考交互与兼容性说明。旧版 Aether 的窗口匹配、隐藏与恢复、歌词画面裁剪及本地估时自行实现，未复制这两个项目的代码。
+- [liburce0412-alt / PrismGlass](https://github.com/liburce0412-alt/prismglass-desktop#dock-歌词效果) 提供歌词胶囊、柔和换行和专辑取色的设计参考。[TixXin / Fuyu](https://github.com/TixXin/Fuyu/blob/main/docs/investigations/features/lyrics-sync.md) 提供网易云时间轴误差的故障分析。[JudeKwong / WinIslands](https://github.com/JudeKwong/WinIslands) 提供收起态歌词呈现参考。未复制这些项目的图像、音乐和歌词。
+
+## 交互与视觉参考
+
+| 项目 | 参考内容 |
+| --- | --- |
+| [jimmgreen / Pulse](https://github.com/jimmgreen/pulse) | 旧版界面参考，0.4.6 起不再调用 Pulse。多标签、双栏、此电脑容量分布、工作区和暂存操作。另参考了[对话框独立开关](https://github.com/jimmgreen/pulse/blob/b581efe2794923fdad7ebde40763532d49e90526/src/app/user_dialog_auto_controller.cpp)的适用范围 |
+| [Ray-lea / Argus](https://github.com/Ray-lea/Argus) | 进程树、监控曲线、硬件侧栏和功能分区。对照了[任务管理器接管与恢复](https://github.com/Ray-lea/Argus/blob/main/docs/guide/settings/task-manager.md)和[权限说明](https://github.com/Ray-lea/Argus/blob/main/docs/guide/settings/permissions.md) |
+| [eythaann / Seelen UI](https://github.com/eythaann/Seelen-UI) | 组件化设置、[蓝牙面板的设备交互](https://github.com/eythaann/Seelen-UI/blob/63c14f89965861fda4fc0b813757e6740df0c0de/src/ui/svelte/bluetooth-popup/app.svelte) |
+| [leemadov / OpenDock](https://github.com/leemadov/OpenDock) | Dock 分段、留白、图标悬停反馈 |
+| [Microsoft / WindowsCompositionSamples](https://github.com/microsoft/WindowsCompositionSamples/tree/master/Samples/SceneGraph/SampleGalleryApp/Samples/SpringyImage) | 系统合成器上的缓动与弹簧示例，另见 [Windows 动效时序](https://learn.microsoft.com/windows/apps/design/motion/timing-and-easing) |
+| [Microsoft / Windows-universal-samples](https://github.com/microsoft/Windows-universal-samples/tree/main/Samples/LinguisticServices) | 系统语言分组服务，另见 [CharacterGroupings](https://learn.microsoft.com/uwp/api/windows.globalization.collation.charactergroupings) |
+| [zhongyang219 / TrafficMonitor](https://github.com/zhongyang219/TrafficMonitor) | 底栏精简指标与独立性能窗口的分工 |
+| [wocwang / cortico-world-netease-companion](https://github.com/wocwang/cortico-world-netease-companion)、[ChissaQAQ / TaskbarLyrics](https://github.com/ChissaQAQ/TaskbarLyrics)、[Tianyu199509 / DeskBox 及问题反馈者](https://github.com/Tianyu199509/DeskBox/issues/353) | 网易云系统媒体会话的兼容性、窗口标题回退和歌词显示方式。本版仅保留媒体识别和播放控制 |
+| [Microsoft / Windows-classic-samples](https://github.com/microsoft/Windows-classic-samples) 和 [notify-rs / notify](https://github.com/notify-rs/notify) | Shell 交互、目录变更通知及合并连续刷新事件的思路 |
+
+这组项目用于研究交互、布局及系统接口。本版没有打包这些项目的源文件、图标或可执行程序。文件与任务管理改为调用已安装的独立程序。预览中的数据为示例，应用图标通过 Windows 在渲染时提供。相关商标和图标归各自权利人所有。
+
+## Windows 接口与工程资料
+
+- 感谢 [notify-rs / notify](https://github.com/notify-rs/notify/blob/8b60b155f591cdda3070f9ab21c870f6bbb5b84a/README.md) 对文件变更通知与轮询的说明。仅参考方案，未引入该库或复制代码。完成提醒沿用 Smooth 中 Windows 原生目录通知的思路。
+
+- 文件与设备菜单采用 [IContextMenu](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nn-shobjidl_core-icontextmenu)。各组件跳转到 Windows 的 [设置 URI](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings)。
+- 底栏 GPU 读数参考 [Microsoft DirectX 团队的 GPU 统计口径](https://devblogs.microsoft.com/directx/gpus-in-the-task-manager/)。
+- 播放信息通过 [Windows 系统媒体会话](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager)读取。软件没有附带曲库或歌词库。
+
+## 可选接入
+
+- [OpenAI Codex App Server](https://developers.openai.com/codex/app-server/) 的 `account/rateLimits/read` 提供已登录账户的用量窗口。
+- [Google Antigravity CLI](https://antigravity.google/docs/cli/commands/usage/) 的 `agy usage --json` 提供模型组额度。
+- [DeepSeek 开放平台](https://api-docs.deepseek.com/zh-cn/api/get-user-balance/) 的 `GET /user/balance` 提供 API 账户余额。DSH 是界面里的使用场景名称，数据来自 DeepSeek。
+- Windows Shell 的[文件关联](https://learn.microsoft.com/windows/win32/shell/fa-verbs)用于按当前用户注册打开动作。
+
+如以后引入其他代码、图标、字体或项目资源，请按具体版本核对许可证、版权声明、NOTICE、修改标记和源代码提供要求，并在此更新实际使用范围。

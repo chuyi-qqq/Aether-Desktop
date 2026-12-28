@@ -1,0 +1,54 @@
+//! Built-in destinations shared by Dock, settings and Start.
+use crate::state::{Act, Page, What};
+pub fn target(p: Page) -> Act {
+    match p {
+        Page::Files => Act::Manager(crate::manager::Kind::Files),
+        Page::Tasks => Act::Manager(crate::manager::Kind::Tasks),
+        _ => Act::Open(What::Settings(p)),
+    }
+}
+use crate::ui::g;
+
+pub const TOOLS: [(&str, &str, Page, char); 3] = [("files", "文件管理", Page::Files, g::FOLDER), ("tasks", "任务管理", Page::Tasks, g::CPU), ("quota", "AI 额度", Page::Ai, g::BOLT)];
+
+pub const GROUPS: [(&str, char, &[Page]); 7] = [
+    ("桌面美化", g::BRUSH, &[Page::Desktop, Page::Look, Page::Bar]),
+    ("文件管理", g::FOLDER, &[Page::Files]),
+    ("任务管理", g::CPU, &[Page::Tasks, Page::Performance]),
+    ("AI 额度", g::BOLT, &[Page::Ai, Page::Connections]),
+    ("游戏与提醒", '\u{E7FC}', &[Page::Games, Page::GameList, Page::Alerts]),
+    ("效率工具", g::APPS, &[Page::Home, Page::Search, Page::Feeds]),
+    ("系统设置", g::SETTINGS, &[Page::General, Page::Keys, Page::Privacy, Page::About]),
+];
+
+pub fn section(p: Page) -> &'static str {
+    match p {
+        Page::Desktop => "布局",
+        Page::Look => "颜色与动效",
+        Page::Bar => "底栏与托盘",
+        Page::Files => "接管与启动",
+        Page::Tasks => "接管与启动",
+        Page::Performance => "底栏监控",
+        Page::Ai => "用量总览",
+        Page::Connections => "接入管理",
+        Page::Games => "免打扰",
+        Page::GameList => "游戏名单",
+        Page::Alerts => "通知",
+        Page::Home => "主页",
+        Page::Search => "开始与搜索",
+        Page::Feeds => "天气与日历",
+        Page::General => "常规",
+        Page::Keys => "快捷键",
+        Page::Privacy => "隐私",
+        Page::About => "关于与致谢",
+    }
+}
+
+#[test]
+fn every_page_has_one_parent() {
+    for page in Page::ALL {
+        assert_eq!(GROUPS.iter().filter(|g| g.2.contains(&page)).count(), 1);
+        assert!(!section(page).is_empty());
+    }
+    assert_eq!(GROUPS.iter().map(|g| g.2.len()).sum::<usize>(), Page::ALL.len());
+}
