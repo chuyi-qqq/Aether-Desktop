@@ -47,6 +47,108 @@ fn tray_target_snaps_to_device_pixels() {
     }
 }
 
+// Only substitute known idle artwork. Contact photos, unfamiliar badges and
+// monochrome/offline variants must keep their original Shell_NotifyIcon pixels.
+fn tray_art(key: &str, p: &smooth_platform::image::Pixels) -> Option<(&'static str, Option<u32>)> {
+    let exe = match key.strip_prefix("app:")?.split_once(':')?.0 {
+        "qq" => "qq.exe",
+        "qqnt" => "qqnt.exe",
+        "lghub_system_tray" => "lghub_system_tray.exe",
+        _ => return None,
+    };
+    if p.w != p.h || !(12..=32).contains(&p.w) {
+        return None;
+    }
+    let side = p.w as usize;
+    let px = p.bgra.as_chunks::<4>().0;
+    if px.len() != side * side || [0, side - 1, px.len() - side, px.len() - 1].iter().any(|&i| px[i][3] > 64) {
+        return None;
+    }
+    let mut dark = 0;
+    let mut light = 0;
+    let mut red = 0;
+    let mut gold = 0;
+    let mut badge = (0, 0, 0, 0);
+    let hub = exe == "lghub_system_tray.exe";
+    for (i, &[b, g, r, a]) in px.iter().enumerate() {
+        if a < 160 {
+            continue;
+        }
+        let (x, y) = (i % side, i / side);
+        if hub && r.max(g).max(b) - r.min(g).min(b) > 20 {
+            return None;
+        }
+        if r.max(g).max(b) < 80 {
+            dark += 1;
+        }
+        if r.min(g).min(b) > 160 {
+            light += 1;
+        }
+        if y * 4 >= side && y * 4 < side * 3 && r > 160 && g < 95 && b < 110 {
+            red += 1;
+        }
+        if r > 175 && g > 95 && b < 90 {
+            gold += 1;
+        }
+        if x * 2 >= side && y * 2 >= side && a > 235 && r < 100 && g > 155 && b > 76 && g > b {
+            badge.0 += 1;
+            badge.1 += r as u32;
+            badge.2 += g as u32;
+            badge.3 += b as u32;
+        }
+    }
+    let n = px.len();
+    if hub {
+        return (dark * 3 > n && light * 25 > n && light * 2 < n).then_some((exe, None));
+    }
+    let (count, r, g, b) = badge;
+    if dark * 12 < n || light * 60 < n || red * 100 < n || gold == 0 || count * 32 < n as u32 || count * 4 > n as u32 {
+        return None;
+    }
+    Some((exe, Some(((r / count) << 16) | ((g / count) << 8) | (b / count))))
+}
+
+fn native_tray_art(st: &State, i: usize) -> Option<(Rc<smooth_compose::Bitmap>, Option<u32>)> {
+    let t = st.tray.get(i)?;
+    let p = t.image.as_deref()?;
+    let (exe, badge) = tray_art(&t.pin_key, p)?;
+    let app = st.apps.iter().find(|a| a.target.rsplit(['/', '\\']).next().is_some_and(|s| s.eq_ignore_ascii_case(exe)))?;
+    let icon = st.icon(&app.id)?;
+    (icon.w.min(icon.h) > p.w).then_some((icon, badge))
+}
+
+#[test]
+fn tray_art_preserves_unknown_states() {
+    use smooth_platform::image::Pixels;
+    let mut p = Pixels { w: 16, h: 16, bgra: vec![0; 16 * 16 * 4] };
+    for y in 1..15 {
+        for x in 3..13 {
+            let c = match (x, y) {
+                (9.., 9..) => [150, 220, 30, 255],
+                (_, 7..=8) => [2, 0, 240, 255],
+                (_, 5) => [10, 180, 250, 255],
+                (_, 10..) => [255; 4],
+                _ => [0, 0, 0, 255],
+            };
+            let k = (y * 16 + x) * 4;
+            p.bgra[k..k + 4].copy_from_slice(&c);
+        }
+    }
+    assert_eq!(tray_art("app:qq:1", &p), Some(("qq.exe", Some(0x1edc96))));
+    assert_eq!(tray_art("app:lghub_system_tray:1", &p), None);
+    assert_eq!(tray_art("app:other:1", &p), None);
+    p.bgra[3] = 255;
+    assert_eq!(tray_art("app:qq:1", &p), None);
+    p.bgra[3] = 0;
+    for c in p.bgra.as_chunks_mut::<4>().0 {
+        if c[2] != 255 {
+            c[..3].fill(22);
+        }
+    }
+    assert_eq!(tray_art("app:qq:1", &p), None);
+    assert_eq!(tray_art("app:lghub_system_tray:1", &p), Some(("lghub_system_tray.exe", None)));
+}
+
 pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect, size: f32) {
     let tip = tray_label(ui.st, i);
     let s = ui.spot(q, &tip, 11.0, Act::Tray(i));
@@ -54,7 +156,15 @@ pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect, size: f32) {
     s.tip = Some(format!("{tip}  ·  右键打开应用菜单  ·  Shift + 右键管理固定"));
     let key = format!("tray:{i}");
     let target = tray_target(q, size, ui.p.scale);
-    if let Some(icon) = ui.st.icon(&key) {
+    if let Some((icon, badge)) = native_tray_art(ui.st, i) {
+        ui.p.image_fit(&icon, target, 1.);
+        if let Some(tint) = badge {
+            let r = target.w * 0.15;
+            let (x, y) = (target.right() - r * 0.72, target.bottom() - r * 0.72);
+            ui.p.circle(x, y, r + 1. / ui.p.scale, smooth_core::color::rgb(if ui.c.dark { 0x243049 } else { 0xffffff }));
+            ui.p.circle(x, y, r, smooth_core::color::rgb(tint));
+        }
+    } else if let Some(icon) = ui.st.icon(&key) {
         crate::ui::draw_sprite(ui.p, &ui.c, &Drawn::Icon(icon, 1.0), target);
     } else {
         ui.picture(&IconRef::File(key), target);
