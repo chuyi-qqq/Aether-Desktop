@@ -108,6 +108,63 @@ fn tray_art(key: &str, p: &smooth_platform::image::Pixels) -> Option<(&'static s
     Some((exe, Some(((r / count) << 16) | ((g / count) << 8) | (b / count))))
 }
 
+// Compare the actual premultiplied frame at its native size. A single large
+// discrepancy (for example an unread dot) vetoes the whole substitution.
+fn same_tray_art(p: &smooth_platform::image::Pixels, icon: &smooth_compose::Bitmap) -> bool {
+    use smooth_platform::image::{trim, Pixels};
+    if p.w != p.h || !(12..=32).contains(&p.w) || icon.w.min(icon.h) <= p.w || icon.w.max(icon.h) > 256 {
+        return false;
+    }
+    let small = trim(p.clone());
+    if small.w < 10 {
+        return false;
+    }
+    let sample = Pixels { w: icon.w, h: icon.h, bgra: icon.bgra.clone() }.shrink(small.w, small.h);
+    let mut diff = 0usize;
+    for (a, b) in small.bgra.iter().zip(&sample.bgra) {
+        let d = a.abs_diff(*b);
+        if d > 56 {
+            return false;
+        }
+        diff += d as usize;
+    }
+    diff <= small.bgra.len() * 9
+}
+
+fn matched_art(st: &State, i: usize) -> Option<Rc<smooth_compose::Bitmap>> {
+    let t = st.tray.get(i)?;
+    let p = t.image.as_deref()?;
+    if !(12..=32).contains(&p.w) || p.w != p.h || t.pin_key.starts_with("app:qq:") || t.pin_key.starts_with("app:qqnt:") || t.pin_key.starts_with("app:lghub_system_tray:") {
+        return None;
+    }
+    let source = t.art_key.as_deref()?;
+    let key = format!("tray-match:{i}");
+    if let Some(result) = st.icons.borrow().get(&key) {
+        return result.clone();
+    }
+    let icon = st.icon(source)?;
+    let result = same_tray_art(p, &icon).then_some(icon);
+    st.icons.borrow_mut().insert(key, result.clone());
+    result
+}
+
+#[test]
+fn ordinary_tray_art_requires_a_clean_match() {
+    use smooth_compose::Bitmap;
+    use smooth_platform::image::Pixels;
+    let mut p = Pixels { w: 16, h: 16, bgra: [36, 50, 96, 255].repeat(256) };
+    let hi = Bitmap::new(64, 64, [36, 50, 96, 255].repeat(4096));
+    assert!(same_tray_art(&p, &hi));
+    p.bgra[252 * 4 + 2] = 255;
+    assert!(!same_tray_art(&p, &hi));
+    p.bgra[252 * 4 + 2] = 96;
+    p.bgra[3] = 0;
+    assert!(!same_tray_art(&p, &hi));
+    assert!(!same_tray_art(&p, &Bitmap::new(16, 16, p.bgra.clone())));
+    p.bgra = [54, 68, 114, 255].repeat(256);
+    assert!(!same_tray_art(&p, &hi));
+}
+
 fn native_tray_art(st: &State, i: usize) -> Option<(Rc<smooth_compose::Bitmap>, Option<u32>)> {
     let t = st.tray.get(i)?;
     let p = t.image.as_deref()?;
@@ -164,7 +221,7 @@ pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect, size: f32) {
             ui.p.circle(x, y, r + 1. / ui.p.scale, smooth_core::color::rgb(if ui.c.dark { 0x243049 } else { 0xffffff }));
             ui.p.circle(x, y, r, smooth_core::color::rgb(tint));
         }
-    } else if let Some(icon) = ui.st.icon(&key) {
+    } else if let Some(icon) = matched_art(ui.st, i).or_else(|| ui.st.icon(&key)) {
         crate::ui::draw_sprite(ui.p, &ui.c, &Drawn::Icon(icon, 1.0), target);
     } else {
         ui.picture(&IconRef::File(key), target);

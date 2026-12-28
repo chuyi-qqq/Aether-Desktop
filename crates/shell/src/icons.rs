@@ -1,3 +1,4 @@
+// Modified by Aether Desktop contributors on 2026-12-28, based on Smooth 0.6.0.
 //! Where pictures come from. A key is an app id, a path, or one of these prefixes.
 use smooth_platform::image::Pixels;
 use smooth_platform::{apps, image, wins};
@@ -14,6 +15,14 @@ pub const BIG: &str = "big:";
 
 /// Slow; runs on a worker thread. `window` is one of the app's, if it has any.
 pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
+    if let Some(path) = key.strip_prefix("tray-art:") {
+        use windows::{core::HSTRING, Win32::Storage::FileSystem::GetDriveTypeW};
+        let root = path.get(..3)?;
+        if !root.as_bytes()[0].is_ascii_alphabetic() || !root.ends_with(":\\") || !path.to_ascii_lowercase().ends_with(".exe") || unsafe { GetDriveTypeW(&HSTRING::from(root)) } != 3 {
+            return None;
+        }
+        return apps::icon(path, SIZE.load(Relaxed));
+    }
     if let Some(p) = key.strip_prefix("preview:") {
         return apps::preview(p, 256);
     }

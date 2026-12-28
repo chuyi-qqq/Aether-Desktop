@@ -24,6 +24,8 @@ pub struct Icon {
     guid: u128,
     /// Window handles, list positions and tooltips can all change during a session.
     pub pin_key: String,
+    /// Runtime-only loader key, never part of the persistent pin identity.
+    pub art_key: Option<Arc<str>>,
     pub tip: String,
     pub image: Option<Arc<Pixels>>,
     qq: Option<QqFrames>,
@@ -143,13 +145,13 @@ impl Icon {
     }
 }
 
-fn pin_key(r: &Request, by_guid: bool) -> String {
+fn pin_key(r: &Request, by_guid: bool, path: Option<&str>) -> String {
     if by_guid {
         return format!("guid:{:032x}", r.guid);
     }
     let h = hwnd(r.hwnd);
-    if let Some(path) = crate::util::process_path(crate::wins::pid(h)) {
-        return format!("app:{}:{}", crate::util::file_stem(&path).to_lowercase(), r.uid);
+    if let Some(path) = path {
+        return format!("app:{}:{}", crate::util::file_stem(path).to_lowercase(), r.uid);
     }
     // A higher-integrity process may not allow a query for its executable.
     let mut name = [0u16; 256];
@@ -261,7 +263,10 @@ fn apply(list: &mut Vec<Icon>, r: &Request, image: impl Fn(isize) -> Option<Pixe
                 return None;
             }
             let i = at.unwrap_or_else(|| {
-                list.push(Icon { hwnd: r.hwnd, uid: r.uid, guid, pin_key: pin_key(r, by_guid), ..Default::default() });
+                let path = crate::util::process_path(window_pid(r.hwnd));
+                let pin_key = pin_key(r, by_guid, path.as_deref());
+                let art_key = path.map(|p| Arc::from(format!("tray-art:{p}")));
+                list.push(Icon { hwnd: r.hwnd, uid: r.uid, guid, pin_key, art_key, ..Default::default() });
                 list.len() - 1
             });
             let before = list[i].public_copy();

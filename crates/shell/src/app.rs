@@ -2178,10 +2178,12 @@ impl App {
                 let mut icons = self.st.icons.borrow_mut();
                 for i in v.len()..self.st.tray.len() {
                     icons.remove(&format!("tray:{i}"));
+                    icons.remove(&format!("tray-match:{i}"));
                 }
                 for (i, t) in v.iter().enumerate() {
-                    if self.st.tray.get(i).is_none_or(|old| old.image != t.image) {
+                    if self.st.tray.get(i).is_none_or(|old| old.image != t.image || old.art_key != t.art_key || old.pin_key != t.pin_key) {
                         icons.remove(&format!("tray:{i}"));
+                        icons.remove(&format!("tray-match:{i}"));
                     }
                 }
                 drop(icons);
