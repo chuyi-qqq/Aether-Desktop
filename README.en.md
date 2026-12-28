@@ -1,0 +1,123 @@
+<p align="center">
+  <a href="README.md">简体中文</a>　·　<strong>English</strong>
+</p>
+
+![Aether Desktop at dusk with a floating Dock for music, apps, performance graphs and system controls](docs/images/aether.png)
+
+<p align="center">
+  <strong>A floating Dock and a set of desktop panels for Windows 11.</strong><br>
+  Rust　·　Windows Composition　·　Portable x64　·　GPL-3.0
+</p>
+
+<p align="center">
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.4.7/Aether-Desktop-v0.4.7-Windows-x64.zip"><strong>Download for Windows ↓</strong></a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/tag/v0.4.7">v0.4.7 pre-release</a>　·
+  <a href="#quick-start">Quick start</a>　·
+  <a href="#upgrading-from-an-earlier-version">Upgrading</a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/issues">Report an issue</a>
+</p>
+
+## A closer look
+
+Pin your favorite apps, switch windows, and keep playback controls and performance graphs within reach. When a game takes focus, game protection hides Aether, silences its alerts and hands keyboard shortcuts back to Windows.
+
+![Dark mode with Home, an alphabetical Start menu and Quick Settings shown side by side](docs/images/panels-en.png)
+
+*These previews use the 0.4.7 renderer, fictional data and an original backdrop. The panels are arranged side by side for comparison. Some controls and settings in this release are still in Chinese.*
+
+| Panel | What you can do |
+| --- | --- |
+| **Home** | Control playback, start a focus timer, check off tasks and review today's schedule. |
+| **Start** | Pin apps, jump to a letter or a Chinese pinyin initial, and search apps, files and the web. |
+| **Quick Settings** | Check Wi-Fi and Bluetooth devices, switch audio outputs and adjust volume or brightness on supported displays. |
+| **Windows and tray** | Use <kbd>Alt</kbd> + <kbd>Tab</kbd> to preview windows and type to filter them. Pin frequently used background apps to the tray. |
+| **Performance** | Follow recent CPU, memory and GPU activity. Select the graphs to request the Performance page in Argus. |
+
+## Choose a layout
+
+![Dawn layout with menus and status controls along the top and a compact Dock below](docs/images/dawn.png)
+
+**Minimal** keeps the controls in one row. **Dawn** moves menus and status controls to the top, leaving music and apps below. **Focus** uses smaller icons and calmer motion, and hides the Dock when a window covers it.
+
+Open **Desktop → Layout** (桌面美化 → 布局) to choose a preset, alignment and size. Drag an empty area of a section, or hold <kbd>Alt</kbd> and drag an icon to move its whole section. In Settings, press <kbd>Ctrl</kbd> + <kbd>F</kbd> to search by name or shortcut, then <kbd>Enter</kbd> to jump to the first match.
+
+![The layout editor in light mode with three presets, alignment controls, an icon size slider and settings search](docs/images/layout.png)
+
+## Quick start
+
+1. Download the [Windows x64 ZIP](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.4.7/Aether-Desktop-v0.4.7-Windows-x64.zip) and extract it to a writable folder. If you already use Aether, read the [upgrade instructions](#upgrading-from-an-earlier-version) first.
+2. Quit any other copy of Aether. Open PowerShell in the **体验版** folder and try it alongside the Windows taskbar. This mode leaves system shortcuts alone.
+
+   ```powershell
+   .\Aether.exe --try
+   ```
+
+3. Quit the preview, then double-click **Aether.exe** for normal mode. By default, Aether hides the Windows taskbar and handles some shortcuts. Select **退出并恢复** (Exit and restore) in the lower-left corner of Settings to switch back.
+
+### Upgrading from an earlier version
+
+> [!IMPORTANT]
+> **Before moving or deleting an older copy**, release any folder, drive or This PC associations it owns. Turn them off in that version's settings, or run `.\Aether.exe --restore-folders` from its original directory. Quit the old copy, back up `AetherData`, and place a copy of that folder next to the new executable. Version 0.4.7 leaves associations owned by other paths untouched.
+
+### File and task managers
+
+- **[Arke](https://github.com/Koimsurai/Arke)** — Aether 0.4.7 offers a launch preference and a read-only status check. Windows or Arke handles folders and <kbd>Win</kbd> + <kbd>E</kbd>. Turning off “Prefer Arke” in Aether leaves Arke's own system registrations in place.
+- **[Argus](https://github.com/Ray-lea/Argus)** — Open the task manager or its Performance page from the Dock. Handling <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Esc</kbd> is a separate option.
+
+Both tools are optional and update independently. If Aether cannot find an installed copy or start its process, it asks Windows to open the corresponding tool. Windows may still route that request to another registered app.
+
+<details>
+<summary><strong>Commands and recovery</strong></summary>
+
+Run these commands from the folder containing the executable.
+
+| PowerShell command | Purpose |
+| --- | --- |
+| `.\Aether.exe --quit` | Quit the instance using this data directory and restore the taskbar |
+| `.\Aether.exe --restore` | Restore the Windows taskbar after an unexpected exit |
+| `.\Aether.exe --folder-status` | Inspect Arke registrations, legacy associations and the Task Manager entry without changing them |
+| `.\Aether.exe --restore-folders` | Release only legacy associations verified to belong to this executable path |
+| `.\Aether.exe --files [folder]` | Open the file manager. Standard UNC paths go to Windows |
+| `.\Aether.exe --tasks` / `--performance` | Open the task manager or request its Performance page |
+
+Registration checks cannot verify that another app's hotkeys are active. See the [full recovery guide in Chinese](RECOVERY.md).
+
+</details>
+
+<details>
+<summary><strong>Media, games and screen capture</strong></summary>
+
+The Dock shows track, artist, playback state and artwork when available. Seeking and playback controls depend on the player. NetEase Cloud Music for Windows can expose media information through SMTC. Without a media session, Aether tries to identify the track from the active audio app and the NetEase window title. This version does not read or display lyrics.
+
+Add windowed games by executable name or extend protection to all full-screen apps. Do Not Disturb affects Aether's own notifications and sounds. Detection of QQ and WeChat capture overlays uses window styles and may misclassify unusual full-screen or multi-monitor setups.
+
+</details>
+
+<details>
+<summary><strong>Privacy, network access and AI usage</strong></summary>
+
+- The portable app stores preferences, events and tasks in `AetherData` next to the executable. Clipboard history, Codex completion alerts and all three usage integrations are off by default.
+- If enabled, completion alerts scan new entries in local Codex session logs. The feature does not upload or save a separate copy of conversation text. Sleep, truncated logs and unusually long entries can cause missed events.
+- Enable each source separately. Codex uses the official App Server for plan limits. Antigravity uses an authenticated `agy` CLI. DSH shows the DeepSeek API account balance, which does not measure a third-party subscription. Queries may require network access and authorization. See [integration references](CREDITS.md).
+- Weather and web search may send a location or search terms to their providers. Aether does not update itself. Redact names, paths and notifications when reporting issues. Keep data folders, keys, session files and full crash logs private.
+
+</details>
+
+## Build and verify
+
+Use a compatible Rust 1.90 or newer toolchain on Windows x64. Dependency versions are pinned in `Cargo.lock`.
+
+```powershell
+cargo build --release --locked -p smooth-shell
+cargo test --locked --workspace
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked -p smooth-shell component_matrix -- --ignored --test-threads=1 --nocapture
+```
+
+The last command requires a Windows graphics session. The [validation report](VALIDATION.md) covers offscreen rendering times and the limits of the test suite. Those timings do not measure live desktop frame rates.
+
+## Credits and license
+
+Aether Desktop is an independently maintained fork of [Smooth 0.6.0 by fursonek and contributors](https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f), distributed under [GPL-3.0-only](LICENSE). Thanks to the upstream developers and everyone who shared the projects and techniques behind this release.
+
+[Credits](CREDITS.md)　·　[Modifications](MODIFICATIONS.md)　·　[Third-party licenses](THIRD_PARTY.md)　·　[Release history](https://github.com/chuyi-qqq/Aether-Desktop/releases)

@@ -1,69 +1,121 @@
-# Aether Desktop 0.4.7
+<p align="center">
+  <strong>简体中文</strong>　·　<a href="README.en.md">English</a>
+</p>
 
-Windows 11 桌面扩展，使用 Rust 和 Windows 合成器绘制 Dock、开始菜单、快捷设置与媒体胶囊。基于 [Smooth 0.6.0](https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f) 修改，项目遵循 [GPL-3.0-only](LICENSE)。
+![Aether Desktop · 暮色下的悬浮 Dock，依次显示音乐、应用、性能曲线和系统状态](docs/images/aether.png)
 
-## 首次运行
+<p align="center">
+  <strong>为 Windows 11 做的一条悬浮 Dock，和一套随手可用的桌面面板。</strong><br>
+  Rust　·　Windows 原生合成　·　x64 便携版　·　GPL-3.0
+</p>
 
-这是 Windows x64 预发布候选版。解压到可写目录，先退出其他 Aether 副本。**正常启动默认隐藏 Windows 任务栏并接管部分按键**。想先看效果，可在体验版目录运行 `.\Aether.exe --try`，保留系统任务栏和快捷键。
+<p align="center">
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.4.7/Aether-Desktop-v0.4.7-Windows-x64.zip"><strong>下载 Windows 版 ↓</strong></a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/tag/v0.4.7">v0.4.7 预发布</a>　·
+  <a href="#快速上手">快速上手</a>　·
+  <a href="RECOVERY.md">升级与恢复</a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/issues">反馈问题</a>
+</p>
 
-| 参数 | 作用 |
+## 从 Dock 打开你的桌面
+
+固定常用应用，切换窗口，把音乐和性能曲线留在手边。需要安静时，打开游戏免打扰，让 Aether 在游戏进入前台时收起界面、暂停提示音并交还快捷键。
+
+![深色面板并排展示。左侧是媒体、待办与日历，中间是带拼音索引的开始菜单，右侧是快捷设置](docs/images/panels-zh.png)
+
+*本页效果图由 0.4.7 界面代码离屏绘制。面板并排展示，使用虚构数据和专为演示绘制的背景。*
+
+| 打开哪里 | 可以做什么 |
 | --- | --- |
-| `--quit` | 请求使用同一数据目录的 Aether 正常退出，交还任务栏 |
-| `--restore` | 异常退出后恢复 Windows 任务栏 |
-| `--folder-status` | 只读检查 Arke 注册线索、旧版关联与任务管理器入口 |
-| `--restore-folders` | 还原本副本负责的文件夹关联。与恢复任务栏相互独立 |
+| **主页** | 控制音乐、启动专注计时，在同一页勾选待办、查看今天的日程。 |
+| **开始菜单** | 固定常用应用，按字母或中文拼音首字母跳转，也可以直接搜索应用、文件和网页。 |
+| **快捷设置** | 查看 Wi-Fi 和蓝牙设备，切换声音输出，调节音量和受支持显示器的亮度。 |
+| **窗口和托盘** | 用 <kbd>Alt</kbd> + <kbd>Tab</kbd> 预览窗口，输入文字筛选。常用后台应用可以固定到托盘区。 |
+| **性能监控** | 在 Dock 查看 CPU、内存和 GPU 的近期走势。点击性能组件可请求打开 Argus 性能页。 |
 
-## 0.4.7 的变化
+## 换一种布局
 
-- **Arke 自己接管文件夹与 Win+E**。Aether 只保留启动入口和只读检查。升级前用原版本释放旧关联，具体见[升级与恢复](RECOVERY.md)。新版不自动改写旧关联，旧配置中的 `file_key` 不再生效。
-- `--files [目录]` 支持普通盘符目录和标准 UNC 共享。共享路径直接交给 Windows 处理。与正在运行的同数据目录副本同步读取管理器偏好，避免刚改完开关又读到旧值。
-- 重用短文本和图标的 DirectWrite 排版。QQ、微信等多用途进程增加窗口样式判断，减少普通全屏窗口被当作截图的情况。
+![晨光双栏。顶部放置桌面菜单和系统状态，底部保留播放信息和常用应用](docs/images/dawn.png)
 
-## 0.4.6 的变化
+**极简底栏**把常用组件排成一行。**晨光双栏**把菜单和系统状态移到顶部，让底部留给音乐与应用。**专注工作**缩小图标，在窗口覆盖时自动收起，并减弱动效。
 
-- 文件管理器改为 [Arke](https://github.com/Koimsurai/Arke)。沿用上一版外部文件管理器开关，原先选择 Windows 的用户仍使用 Windows。Argus 不受影响。
-- 支持 Arke 当前用户和全机安装。本地文件夹与磁盘路径单独传入。
+在 **设置 → 桌面美化** 中选择预设、对齐方式与大小。拖动组件的空白处即可重排，也可以按住 <kbd>Alt</kbd> 拖动任意图标来移动整段。找不到选项时，按 <kbd>Ctrl</kbd> + <kbd>F</kbd> 搜索名称或快捷键，按 <kbd>Enter</kbd> 跳转。
 
-## 0.4.5 的变化
+![浅色设置页，展示三个布局预设、对齐选项、底栏尺寸和右上角的设置搜索框](docs/images/layout.png)
 
-- 解决文件受占用时可能以默认值回写的问题。合并连续修改，在后台按顺序保存，退出时检查保存结果。
-- 小屏保留快捷设置底部按钮，搜索列表可滚动。缓存设置搜索索引，屏幕没显示性能组件时减少统计请求。
-- 修复跨月旧会话的完成提醒，增加管理器启动失败反馈。卸载先核对安装归属和确认结果。移除上游更新器。
+## 快速上手
 
-## 使用
+1. 下载 [Windows x64 便携包](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.4.7/Aether-Desktop-v0.4.7-Windows-x64.zip)，解压到可写目录。已有旧版请先看[迁移说明](RECOVERY.md)。
+2. 退出其他 Aether 副本。在 **体验版** 文件夹里打开 PowerShell，先试用。此模式保留 Windows 任务栏和系统快捷键。
 
-- 便携版手动启动。同目录的 AetherData 存放配置和本机数据。升级前先看[设置迁移与回退](RECOVERY.md)。
-- 设置顶部支持 Ctrl+F，输入名称、功能说明或快捷键。Enter 定位第一项，Esc 清空。条件项随父开关显示，结果会列出所属分组。
-- 文件管理优先唤起已安装的 [Arke](https://github.com/Koimsurai/Arke)，任务管理和性能优先唤起 [Argus](https://github.com/Ray-lea/Argus)。关闭偏好、安装版未识别或进程创建失败时回退 Windows。程序自身启动后遇到的错误由原应用处理。没有安装器捆绑、后台升级器或特权服务。各自配置和升级由原项目负责。
-- Win+E 交由系统与 Arke 处理。若系统已有接管，即使选择 Windows 也可能由系统转交第三方。Aether 不修改文件对话框。Ctrl+Shift+Esc 仍可独立设置，Argus 已运行时可能仅激活原窗口。
-- 底栏性能模块使用系统总量和最近 60 个样本。点击可请求 Argus 性能页。图表最多显示最近 24 点。单独展开 CPU 或内存排行时才读取相应排行。
+   ```powershell
+   .\Aether.exe --try
+   ```
 
-## 媒体中心
+3. 想正式使用时，先退出试用实例，再双击 **Aether.exe**。正常模式默认隐藏 Windows 任务栏并接管部分按键。随时可在设置左下角选择 **退出并恢复**。
 
-Dock 显示曲名、歌手、可用的专辑封面和播放状态。主页按播放器支持的能力提供播放控制和进度。网易云 Windows 版可在「设置 › 系统」开启 SMTC，让 Windows 和兼容的本机软件读取播放信息。未提供媒体会话时，Aether 尝试根据活跃音频应用及网易云主窗口标题识别曲目。
+> [!IMPORTANT]
+> **从 0.4.6 或更早版本升级**　如果旧版接管过目录、磁盘或“此电脑”，请在移动或删除旧程序前，用旧版设置关闭关联，或在原路径运行旧程序的 `--restore-folders`。退出后备份 `AetherData`，再把副本放到新程序旁边。0.4.7 不会自动清理其他路径的关联。
 
-从 0.4.4 起不再读取或显示歌词，不移动播放器的桌面歌词窗口。升级时旧版歌词开关自动失效，不影响其他偏好。
+### 文件管理和任务管理
 
-## 隐私与网络
+- **[Arke](https://github.com/Koimsurai/Arke)**　0.4.7 仅保留启动偏好和只读状态检查。文件夹与 <kbd>Win</kbd> + <kbd>E</kbd> 由 Windows 或 Arke 管理。关闭 Aether 里的「优先使用 Arke」不会撤销 Arke 自己的系统接管。
+- **[Argus](https://github.com/Ray-lea/Argus)**　可从 Dock 打开任务管理或性能页。是否让 Aether 处理 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Esc</kbd> 可单独设置。
 
-- 便携配置、日程、待办等保存在本机。剪贴板收集默认关闭。不要分享数据目录。
-- Codex 完成提醒默认关闭。开启后按月份监听本地 sessions 目录，初始化记录文件长度，后台约每两秒检查变化。读取新增日志行识别完成事件，单次每文件最多读取末尾 512 KiB。该功能不上传或另存会话正文。日志截断、长时间休眠或超长记录可能造成漏报。
-- 额度查询分别默认关闭。开启后通过 Codex App Server、Antigravity CLI 或 DeepSeek 余额接口查询，可能联网，需要相应的登录状态或授权。DSH 显示 DeepSeek API 余额。接口说明见[致谢](CREDITS.md)。
-- 天气和联网搜索等功能可能向服务方发送位置或查询词。没有自动更新功能。外部应用自行处理其数据与更新。
+两款应用均为可选项，各自安装和更新。未识别到安装版或无法创建进程时，Aether 请求 Windows 打开对应工具。若系统另有关联，Windows 仍可能转交给第三方。
 
-## 构建及验证
+<details>
+<summary><strong>常用命令与故障恢复</strong></summary>
 
-在 Windows x64 使用 Rust 1.90 或更高的兼容工具链。依赖版本固定在 Cargo.lock。
+在程序所在目录运行。退出、恢复任务栏和清理旧关联是三个独立操作。
+
+| PowerShell 命令 | 用途 |
+| --- | --- |
+| `.\Aether.exe --quit` | 正常退出使用同一数据目录的 Aether，交还任务栏 |
+| `.\Aether.exe --restore` | 异常退出后恢复 Windows 任务栏 |
+| `.\Aether.exe --folder-status` | 只读检查 Arke 注册线索、Aether 旧关联与任务管理器入口 |
+| `.\Aether.exe --restore-folders` | 只恢复能确认属于当前程序路径的旧关联 |
+| `.\Aether.exe --files [目录]` | 启动文件管理器。标准 UNC 共享路径交给 Windows |
+| `.\Aether.exe --tasks` / `--performance` | 打开任务管理器或请求性能页 |
+
+注册状态不能证明第三方热键正在运行。详见[升级与恢复](RECOVERY.md)。
+
+</details>
+
+<details>
+<summary><strong>媒体中心、游戏和截图</strong></summary>
+
+Dock 显示曲名、歌手、播放状态和可用封面。进度与控制能力取决于播放器。网易云音乐 Windows 版可在「设置 → 系统」开启 SMTC。若播放器未提供媒体会话，Aether 会尝试从活跃音频应用和网易云主窗口标题识别曲目。当前版本不读取或显示歌词。
+
+可以按程序名添加窗口化游戏，或保护所有全屏应用。免打扰只控制 Aether 自己的提醒和声音。QQ、微信截图会结合窗口样式判断，特殊全屏或多屏场景仍可能误判。
+
+</details>
+
+<details>
+<summary><strong>隐私、联网和可选的 AI 额度</strong></summary>
+
+- 便携版把偏好、日程和待办保存在程序旁的 `AetherData`。剪贴板收集、Codex 完成提醒和三项额度查询默认关闭。
+- 开启完成提醒后，Aether 在本机检查 Codex 会话日志的新增内容，识别完成事件，不上传或另存对话正文。休眠、日志截断或超长记录可能造成漏报。
+- 额度来源可分别启用。Codex 使用官方 App Server 的套餐窗口，Antigravity 使用已登录的 `agy` CLI，DSH 显示 DeepSeek API 账户余额。余额不能代表第三方订阅剩余额度。查询可能联网并需要相应授权，详见[接口来源](CREDITS.md)。
+- 天气和网页搜索可能将地点或搜索词发送给服务方。Aether 不自动更新。反馈时请遮挡用户名、路径和通知，勿上传数据目录、密钥、会话文件或完整崩溃日志。
+
+</details>
+
+## 构建与验证
+
+在 Windows x64 上使用 Rust 1.90 或更高的兼容工具链。依赖版本由 `Cargo.lock` 固定。
 
 ```powershell
-cargo build --locked --release -p smooth-shell
+cargo build --release --locked -p smooth-shell
 cargo test --locked --workspace
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked -p smooth-shell component_matrix -- --ignored --test-threads=1 --nocapture
 ```
 
-详见[验证记录](VALIDATION.md)。最后一项需要 Windows 图形环境，使用合成数据离屏绘制。它不代表真实桌面的帧率或游戏兼容性。
+最后一项需要 Windows 图形环境。查看[验证记录和绘制耗时对比](VALIDATION.md)，了解测试范围与实机验证限制。离屏耗时不能直接换算成桌面帧率。
 
-## 来源
+## 来源与许可
 
-感谢所有上游作者和贡献者。参见[源码与致谢](CREDITS.md)、[修改说明](MODIFICATIONS.md)和[依赖许可](THIRD_PARTY.md)。请勿将 AetherData、本机截图、日志、凭据或第三方可执行文件放入公开源码。
+Aether Desktop 基于 fursonek 与 Smooth 贡献者开发的 [Smooth 0.6.0](https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f) 独立修改和维护，按 [GPL-3.0-only](LICENSE) 发布。感谢原作者、贡献者和各参考项目的维护者。
+
+[来源与致谢](CREDITS.md)　·　[修改说明](MODIFICATIONS.md)　·　[第三方许可](THIRD_PARTY.md)　·　[历史版本](https://github.com/chuyi-qqq/Aether-Desktop/releases)
