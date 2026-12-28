@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-28, based on Smooth 0.6.0.
 //! One screen: its two windows, the islands and whatever is open above them.
 use crate::clips::Flight;
 use crate::layout;
@@ -247,9 +247,9 @@ impl Overlay {
     }
     fn shadow(st: &State) -> f32 {
         if st.pal.dark {
-            0.40
+            0.25
         } else {
-            0.27
+            0.16
         }
     }
     /// Pixels of the window as units of the interface.
@@ -406,7 +406,7 @@ impl Overlay {
             }
         }
         for (i, s) in old {
-            s.glass.pop_out(motion.popover())?;
+            s.glass.pop_out(motion.dismiss())?;
             let c = self.carriers.iter().position(|c| c.0 == i).map(|k| self.carriers.remove(k).1);
             self.leaving.push((s, c));
         }
@@ -464,7 +464,7 @@ impl Overlay {
                         let (mut s, _) = self.leaving.remove(i);
                         self.panels.Children()?.Remove(&s.glass.root)?;
                         s.update(&cx, &p.what, r, views::topic::ALL, motion.panel())?;
-                        s.page.hover(&cx, None)?;
+                        s.page.reopen(&cx, &p.what)?;
                         s
                     } else {
                         Surface::new(&cx, &self.style, size, &p.what, r, anchor)?
@@ -481,7 +481,7 @@ impl Overlay {
                 }
                 (Some(_), None) => {
                     let s = slot.take().unwrap();
-                    s.glass.pop_out(motion.popover().mul_f32(0.8))?;
+                    s.glass.pop_out(motion.dismiss())?;
                     self.leaving.push((s, None));
                 }
                 (None, None) => {}
@@ -526,7 +526,7 @@ impl Overlay {
             }
             (Some(_), None) => {
                 let s = self.cargo.take().unwrap();
-                s.glass.pop_out(motion.popover())?;
+                s.glass.pop_out(motion.dismiss())?;
                 self.leaving.push((s, None));
                 self.thumbs.clear();
                 self.thumbs_for.clear();
@@ -744,7 +744,7 @@ impl Overlay {
             }
             None => Ok(()),
         }
-        .and_then(|_| self.lens.strength(x.is_some() as u8 as f32, motion.popover()));
+        .and_then(|_| self.lens.strength(x.is_some() as u8 as f32, motion.content_in()));
     }
     pub fn lens_to(&self, x: f32) {
         let left = self.island(Island::Apps).map_or(0.0, |r| r.x);
@@ -1057,6 +1057,8 @@ mod tests {
         st.main = m.id;
         st.monitor = m.id;
         let mut tray = smooth_platform::tray::Icon::default();
+        st.apps = ('A'..='Z').map(|c| smooth_platform::apps::App { name: c.to_string(), id: format!("sample-{c}"), ..Default::default() }).collect();
+        st.app_groups = views::start::groups(&st.apps);
         tray.pin_key = "app:example".into();
         tray.tip = "Example".into();
         tray.image = Some(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
@@ -1064,6 +1066,8 @@ mod tests {
         st.tray.push(tray);
         for mode in [Desktop::Minimal, Desktop::Dawn, Desktop::Focus, Desktop::Minimal] {
             st.cfg.preset(mode);
+            st.cfg.search.all_apps = true;
+            st.cfg.bar.magnify = true;
             let mut screen = Overlay::new(&gfx, &st, &m)?;
             screen.restyle(&st, motion, false, None)?;
             let mut shown = Shown::default();
@@ -1086,6 +1090,16 @@ mod tests {
             let (slot, Some(place)) = screen.hit(&st, tr.cx(), tr.cy()).unwrap() else { panic!("missing tray click") };
             let spot = screen.spot(slot, place).unwrap().0;
             assert!(matches!(spot.act, Act::Tray(0)) && matches!(spot.alt, Act::TrayMenu(0)));
+            assert!(spot.pic.is_some());
+            let mut samples = [Duration::ZERO; 128];
+            for (i, sample) in samples.iter_mut().enumerate() {
+                let now = Instant::now();
+                screen.with(&st, Motion::default(), slot, |cx, s| s.page.hover(cx, (i % 2 == 0).then_some(place))).unwrap()?;
+                *sample = now.elapsed();
+            }
+            samples.sort_unstable();
+            eprintln!("hover CPU submission p95={:?} max={:?}", samples[121], samples[127]);
+            screen.with(&st, motion, slot, |cx, s| s.page.hover(cx, None)).unwrap()?;
             let state = &screen.surface(Slot::Bar(Island::Status)).unwrap().page.out;
             assert!(state.spots.iter().any(|s| matches!(s.act, Act::Toggle(What::Quick(Quick::Tray)))));
             assert!(!state.spots.iter().any(|s| matches!(s.act, Act::Tray(0))));
@@ -1109,6 +1123,40 @@ mod tests {
                 screen.refresh(&st, motion, &shown, views::topic::ALL)?;
                 assert!(screen.pop.is_some() || screen.sheet.is_some());
             }
+            let target = if screen.pop.as_ref().is_some_and(|p| p.what == What::Start) { Slot::Pop } else { Slot::Sheet };
+            screen
+                .with(&st, Motion::default(), target, |cx, s| -> Result<()> {
+                    let letters: Vec<_> = s
+                        .page
+                        .out
+                        .spots
+                        .iter()
+                        .filter_map(|spot| match spot.act {
+                            Act::JumpStart(y) => Some((y, crate::surface::px(spot.r.inset(1., 1.), cx.scale))),
+                            _ => None,
+                        })
+                        .collect();
+                    assert_eq!(letters.len(), 27);
+                    for i in [1, 2, 26, 25, 26, 1, 0] {
+                        let (y, cell) = letters[i];
+                        s.page.jump(cx, &s.what, y)?;
+                        assert_eq!(s.page.highlighted_letter(), (i != 0).then_some(cell));
+                    }
+                    for (dy, expected) in [(letters[3].0, Some(letters[3].1)), (10000., Some(letters[26].1)), (-10000., None)] {
+                        assert!(s.page.scroll(cx, &s.what, dy)?);
+                        assert_eq!(s.page.highlighted_letter(), expected);
+                    }
+                    let first = s.page.order().into_iter().find(|p| matches!(&s.page.spot(*p).unwrap().act, Act::Launch(id) if id == "sample-B")).unwrap();
+                    s.page.jump(cx, &s.what, letters[26].0)?;
+                    s.page.focus(cx, &s.what, Some(first))?;
+                    assert_eq!(s.page.highlighted_letter(), Some(letters[2].1));
+                    s.page.jump(cx, &s.what, letters[26].0)?;
+                    s.page.reopen(cx, &s.what)?;
+                    assert_eq!(s.page.highlighted_letter(), None);
+                    assert!(s.page.in_view(s.page.place(first).unwrap()));
+                    Ok(())
+                })
+                .unwrap()?;
             screen.refresh(&st, motion, &Shown::default(), views::topic::ALL)?;
         }
         Ok(())

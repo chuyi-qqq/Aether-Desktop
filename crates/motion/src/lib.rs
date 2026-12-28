@@ -196,6 +196,9 @@ impl Motion {
     pub fn content_out(&self) -> Duration {
         self.time(108.0)
     }
+    pub fn dismiss(&self) -> Duration {
+        self.time(124.0)
+    }
     pub fn popover(&self) -> Duration {
         self.time(174.0)
     }
@@ -302,6 +305,8 @@ mod tests {
     fn reduced_motion_is_instant() {
         let m = Motion { reduced: true, ..Default::default() };
         assert!(m.panel().is_none() && m.content_in().is_zero());
+        assert!(m.follow().is_none() && m.dismiss().is_zero());
+        assert!(Motion::default().dismiss() < Motion::default().popover());
         let mut a = Animated::new(0.0);
         a.go(Instant::now(), 5.0, m.panel());
         assert_eq!(a.value(Instant::now()), 5.0);

@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-28, based on Smooth 0.6.0.
 //! Quick settings: what the status island grows into.
 use super::bar::{battery_glyph, net_glyph, percent, volume_glyph};
 use crate::state::*;
@@ -29,7 +29,7 @@ pub(super) fn toggle_pin(key: String) -> Act {
     Act::Set(Rc::new(move |cfg| cfg.bar.toggle_tray_pin(&key)))
 }
 
-fn tray_target(q: Rect, size: f32, scale: f32) -> Rect {
+pub(super) fn icon_target(q: Rect, size: f32, scale: f32) -> Rect {
     let side = (size * scale).round();
     let origin = |c: f32| (c * scale - side * 0.5).round() / scale;
     rect(origin(q.cx()), origin(q.cy()), side / scale, side / scale)
@@ -39,7 +39,7 @@ fn tray_target(q: Rect, size: f32, scale: f32) -> Rect {
 fn tray_target_snaps_to_device_pixels() {
     let q = rect(17.3, 12.7, 39., 39.);
     for scale in [1., 1.25, 1.5, 1.75, 2.] {
-        let r = tray_target(q, 25., scale);
+        let r = icon_target(q, 25., scale);
         for v in [r.x, r.y, r.right(), r.bottom()] {
             assert!((v * scale - (v * scale).round()).abs() < 0.0001);
         }
@@ -131,13 +131,18 @@ fn same_tray_art(p: &smooth_platform::image::Pixels, icon: &smooth_compose::Bitm
     diff <= small.bgra.len() * 9
 }
 
-fn matched_art(st: &State, i: usize) -> Option<Rc<smooth_compose::Bitmap>> {
+fn matched_art(st: &State, i: usize, pinned: bool) -> Option<Rc<smooth_compose::Bitmap>> {
     let t = st.tray.get(i)?;
     let p = t.image.as_deref()?;
     if !(12..=32).contains(&p.w) || p.w != p.h || t.pin_key.starts_with("app:qq:") || t.pin_key.starts_with("app:qqnt:") || t.pin_key.starts_with("app:lghub_system_tray:") {
         return None;
     }
     let source = t.art_key.as_deref()?;
+    // Even the first frame can carry a badge. Validate it against the source
+    // before sharing the cached match between the dock and the flyout.
+    if pinned && (t.changed_frame || st.tray.iter().enumerate().any(|(j, other)| i != j && other.available() && other.art_key == t.art_key)) {
+        return None;
+    }
     let key = format!("tray-match:{i}");
     if let Some(result) = st.icons.borrow().get(&key) {
         return result.clone();
@@ -146,6 +151,22 @@ fn matched_art(st: &State, i: usize) -> Option<Rc<smooth_compose::Bitmap>> {
     let result = same_tray_art(p, &icon).then_some(icon);
     st.icons.borrow_mut().insert(key, result.clone());
     result
+}
+
+#[test]
+fn first_frame_badges_veto_hd_art_at_all_tray_sizes() {
+    use smooth_platform::image::Pixels;
+    let hd = smooth_compose::Bitmap::new(64, 64, [30, 110, 180, 255].repeat(4096));
+    for side in [16u32, 20, 24, 32] {
+        let mut p = Pixels { w: side, h: side, bgra: [30, 110, 180, 255].repeat((side * side) as usize) };
+        assert!(same_tray_art(&p, &hd));
+        for i in [0, side - 1, side * (side - 1), side * side - 1] {
+            let at = i as usize * 4;
+            p.bgra[at..at + 4].copy_from_slice(&[0, 0, 255, 255]);
+            assert!(!same_tray_art(&p, &hd));
+            p.bgra[at..at + 4].copy_from_slice(&[30, 110, 180, 255]);
+        }
+    }
 }
 
 #[test]
@@ -206,25 +227,57 @@ fn tray_art_preserves_unknown_states() {
     assert_eq!(tray_art("app:lghub_system_tray:1", &p), Some(("lghub_system_tray.exe", None)));
 }
 
-pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect, size: f32) {
+#[test]
+fn pinned_art_is_automatic_and_never_overrides_a_changed_frame() {
+    use smooth_compose::Bitmap;
+    let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+    let mut st = State::new(Default::default(), look);
+    let mut t = smooth_platform::tray::Icon::default();
+    let source = "tray-art:demo";
+    t.art_key = Some(source.into());
+    t.pin_key = "guid:demo".to_string();
+    t.image = Some(smooth_platform::image::Pixels { w: 16, h: 16, bgra: [100, 110, 210, 255].repeat(256) }.into());
+    st.tray.push(t.clone());
+    assert!(matched_art(&st, 0, true).is_none());
+    assert!(st.wanted.borrow().contains(source));
+    st.icons.borrow_mut().insert(source.into(), Some(Bitmap::new(64, 64, [10, 20, 30, 255].repeat(4096))));
+    assert!(matched_art(&st, 0, true).is_none());
+    assert!(matched_art(&st, 0, false).is_none());
+    st.icons.borrow_mut().remove("tray-match:0");
+    st.icons.borrow_mut().insert(source.into(), Some(Bitmap::new(64, 64, [100, 110, 210, 255].repeat(4096))));
+    assert_eq!(matched_art(&st, 0, true).unwrap().w, 64);
+    assert_eq!(matched_art(&st, 0, false).unwrap().w, 64);
+    st.tray[0].changed_frame = true;
+    assert!(matched_art(&st, 0, true).is_none());
+    st.tray[0].changed_frame = false;
+    st.tray.push(t);
+    assert!(matched_art(&st, 0, true).is_none());
+    st.tray.pop();
+    st.tray[0].pin_key = "app:qq:1".into();
+    assert!(matched_art(&st, 0, true).is_none());
+}
+
+pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect, size: f32, pinned: bool) {
     let tip = tray_label(ui.st, i);
+    let sprite = pinned.then(|| format!("pin:{}", ui.st.tray[i].pin_key));
     let s = ui.spot(q, &tip, 11.0, Act::Tray(i));
+    s.pic = sprite.clone();
     s.alt = Act::TrayMenu(i);
     s.tip = Some(format!("{tip}  ·  右键打开应用菜单  ·  Shift + 右键管理固定"));
     let key = format!("tray:{i}");
-    let target = tray_target(q, size, ui.p.scale);
-    if let Some((icon, badge)) = native_tray_art(ui.st, i) {
-        ui.p.image_fit(&icon, target, 1.);
-        if let Some(tint) = badge {
-            let r = target.w * 0.15;
-            let (x, y) = (target.right() - r * 0.72, target.bottom() - r * 0.72);
-            ui.p.circle(x, y, r + 1. / ui.p.scale, smooth_core::color::rgb(if ui.c.dark { 0x243049 } else { 0xffffff }));
-            ui.p.circle(x, y, r, smooth_core::color::rgb(tint));
-        }
-    } else if let Some(icon) = matched_art(ui.st, i).or_else(|| ui.st.icon(&key)) {
-        crate::ui::draw_sprite(ui.p, &ui.c, &Drawn::Icon(icon, 1.0), target);
+    let target = icon_target(if pinned { q.offset(0., -1.) } else { q }, size, ui.p.scale);
+    let draw = if let Some((icon, badge)) = native_tray_art(ui.st, i) {
+        Drawn::Tray(icon, badge, ui.c.dark)
+    } else if let Some(icon) = matched_art(ui.st, i, pinned).or_else(|| ui.st.icon(&key)) {
+        Drawn::Icon(icon, 1.)
     } else {
         ui.picture(&IconRef::File(key), target);
+        return;
+    };
+    if let Some(key) = sprite {
+        ui.out.sprites.push(Sprite { key, r: target, draw, magnify: false });
+    } else {
+        crate::ui::draw_sprite(ui.p, &ui.c, &draw, target);
     }
 }
 fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
@@ -509,7 +562,7 @@ fn controls(ui: &mut Ui, mut a: Rect, scroll: bool) {
         let fit = ((a.h - 8.) / 42.).floor().max(0.) as usize;
         for row in icons.chunks(TRAY_COLS).take(fit) {
             for (i, r) in row.iter().zip(a.cut_top(42.0).columns(TRAY_COLS, 0.0)) {
-                tray_icon(ui, *i, r.center(38.0, 38.0), 23.0);
+                tray_icon(ui, *i, r.center(38.0, 38.0), 23.0, false);
             }
         }
         a.cut_top(8.0);
@@ -659,7 +712,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 let spot = ui.spot(target, &label, 12.0, Act::Tray(i));
                 spot.alt = Act::TrayMenu(i);
                 let mut row = r.inset(12.0, 0.0);
-                ui.picture(&IconRef::File(format!("tray:{i}")), row.cut_left(22.0).center(16.0, 16.0));
+                ui.picture(&IconRef::App(format!("tray:{i}")), row.cut_left(22.0).center(16.0, 16.0));
                 row.cut_left(10.0);
                 row.cut_right(54.0);
                 ui.text(&label, row, 13.0, 500, c.text);

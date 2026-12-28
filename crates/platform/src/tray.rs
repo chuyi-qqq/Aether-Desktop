@@ -29,6 +29,9 @@ pub struct Icon {
     pub tip: String,
     pub image: Option<Arc<Pixels>>,
     qq: Option<QqFrames>,
+    // Keep a fingerprint, not a second copy of a potentially private frame.
+    first_frame: Option<u64>,
+    pub changed_frame: bool,
     pub hidden: bool,
     callback: u32,
     version: u32,
@@ -102,7 +105,15 @@ impl Icon {
                 self.qq = None;
             }
         }
-        if self.image.as_deref() != Some(&p) {
+        let changed = self.image.as_deref() != Some(&p);
+        if (changed || self.first_frame.is_none()) && !self.is_qq() && self.art_key.is_some() && p.w <= 32 && p.h <= 32 {
+            use std::hash::{DefaultHasher, Hash, Hasher};
+            let mut digest = DefaultHasher::new();
+            (p.w, p.h, &p.bgra).hash(&mut digest);
+            let id = digest.finish();
+            self.changed_frame = *self.first_frame.get_or_insert(id) != id;
+        }
+        if changed {
             self.image = Some(Arc::new(p));
         }
     }
@@ -281,6 +292,10 @@ fn apply(list: &mut Vec<Icon>, r: &Request, image: impl Fn(isize) -> Option<Pixe
             }
             if r.flags & NIF_TIP.0 != 0 {
                 o.tip = r.tip.clone();
+            }
+            if r.what == ADD {
+                o.first_frame = None;
+                o.changed_frame = false;
             }
             if r.what == ADD && o.is_qq() {
                 o.qq = None;
@@ -742,6 +757,22 @@ mod tests {
         Some(Pixels { w: 4, h: 4, bgra })
     }
 
+    #[test]
+    fn live_frame_returns_to_original_without_retaining_extra_pixels() {
+        let mut i = Icon { art_key: Some(Arc::from("tray-art:demo")), ..Default::default() };
+        let t = Instant::now();
+        i.frame(pixel(1), t);
+        assert!(!i.changed_frame);
+        i.first_frame = None;
+        i.frame(pixel(1), t);
+        assert!(i.first_frame.is_some());
+        i.frame(pixel(3), t);
+        assert!(i.changed_frame);
+        i.frame(pixel(0), t);
+        assert!(i.changed_frame);
+        i.frame(pixel(1), t);
+        assert!(!i.changed_frame);
+    }
     fn qq() -> Icon {
         Icon { pin_key: "app:qq:3".into(), hwnd: 101, uid: 3, ..Default::default() }
     }

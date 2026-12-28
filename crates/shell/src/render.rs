@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-28, based on Smooth 0.6.0.
 //! Draws any view into a file, without touching the screen: `smooth --render home out.png`.
 //! Used to look at the interface while working on it, and for the pictures in the docs.
 use crate::state::*;
@@ -400,11 +400,11 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
 
 fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
     for i in (1..=14).rev() {
-        let g = i as f32 * 1.6;
-        p.fill(rect(r.x - g, r.y - g + 5.0, r.w + 2.0 * g, r.h + 2.0 * g), radius + g, Color::BLACK.alpha(if st.pal.dark { 0.018 } else { 0.007 }));
+        let g = i as f32 * 1.3;
+        p.fill(rect(r.x - g, r.y - g + 5.0, r.w + 2.0 * g, r.h + 2.0 * g), radius + g, Color::BLACK.alpha(if st.pal.dark { 0.0105 } else { 0.0042 }));
     }
     p.fill_gradient(r, radius, &[(0.0, st.pal.tint.0), (1.0, st.pal.tint.1)], false);
-    p.stroke(r, radius, 1.0, st.pal.rim);
+    p.rim(r, radius, smooth_compose::glass::rim_width(p.scale, st.pal.dark) / p.scale, st.pal.rim);
 }
 
 /// One view the way the compositor would show it.
@@ -733,7 +733,7 @@ mod control_tests {
     use super::*;
     fn constrained_panels(gfx: &Rc<Gfx>) {
         let mut count = 0;
-        for (w, h) in [(1366., 768.), (1280., 720.), (1093., 614.), (1024., 576.), (911., 512.), (853., 480.), (768., 432.), (640., 360.)] {
+        for (w, h) in [(1366., 768.), (1280., 720.), (1093., 614.), (1024., 576.), (911., 512.), (960., 540.), (853., 480.), (768., 432.), (640., 360.)] {
             let ctx = Ctx { tools: true, apps: 4, monitor: 1, w, h };
             for name in ["start", "search", "month", "home", "wifi", "sound", "bluetooth", "quick", "mixer", "tray", "power", "clips", "settings"] {
                 let mut st = demo(true, None, None);
@@ -883,10 +883,12 @@ mod control_tests {
             let mut total = 0;
             let mut menus = 0;
             let mut problems = Vec::new();
-            for (w, h, scale, dark) in [(1920., 1080., 1., true), (1366., 768., 1.25, false), (1024., 640., 1.5, true)] {
+            for (w, h, scale, dark) in [(1920., 1080., 1., true), (1366., 768., 1.25, false), (1024., 640., 1.5, true), (1100., 720., 1.75, false), (960., 540., 2., true)] {
                 let ctx = Ctx { tools: true, apps: 4, monitor: 1, w, h };
                 let mut st = demo(dark, None, None);
                 pick(&mut st, "tray-pins");
+                st.performance.back_mut().unwrap().v = [Some(100.); 5];
+                assert!(gfx.shared.measure("100%", 11.8, 650, None).0 <= 38.);
                 st.cfg.bar.tool_pins = vec!["files".into(), "tasks".into(), "quota".into()];
                 st.cfg.bar.tools = true;
                 st.cfg.home.notifications = true;

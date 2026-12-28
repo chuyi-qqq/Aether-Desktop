@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-28, based on Smooth 0.6.0.
 //! The controls. A view is a function that draws itself and says what can be clicked;
 //! anything that has to move is declared here and carried out by the compositor.
 use crate::state::*;
@@ -236,6 +236,7 @@ pub struct Sprite {
 #[derive(Clone)]
 pub enum Drawn {
     Icon(Rc<Bitmap>, f32),
+    Tray(Rc<Bitmap>, Option<u32>, bool),
     /// Name to take a letter from while there is no icon.
     Letter(String),
     Dot(Color),
@@ -248,6 +249,7 @@ impl PartialEq for Drawn {
     fn eq(&self, o: &Self) -> bool {
         match (self, o) {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
+            (Drawn::Tray(a, x, d), Drawn::Tray(b, y, e)) => Rc::ptr_eq(a, b) && x == y && d == e,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
             (Drawn::Module(a), Drawn::Module(b)) => a == b,
@@ -472,6 +474,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         match i {
             IconRef::Glyph(gl) => self.p.icon(*gl, r, r.h * 0.56, self.c.text),
             IconRef::App(k) | IconRef::File(k) => match self.st.icon(k) {
+                Some(b) if matches!(i, IconRef::App(_)) => app_image(self.p, &self.c, &b, r, 1.0),
                 Some(b) => self.p.image_fit(&b, r, 1.0),
                 None => letter(self.p, &self.c, &self.st.app_name(k), r),
             },
@@ -510,41 +513,45 @@ pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect) {
 }
 
 /// Only add backing to transparent monochrome marks, never to full-colour tiles.
-fn low_contrast(bytes: &[u8], dark: bool) -> bool {
-    let (mut opaque, mut lost) = (0usize, 0usize);
-    for px in bytes.as_chunks::<4>().0 {
-        let a = px[3] as usize;
-        if a < 96 {
-            continue;
-        }
-        opaque += 1;
-        if px[..3].iter().all(|&v| if dark { (v as usize) * 4 < a } else { (v as usize) * 5 > a * 4 }) {
-            lost += 1;
-        }
+fn app_image(p: &Painter, c: &Palette, b: &Bitmap, r: Rect, opacity: f32) {
+    if b.needs_backing(c.dark) {
+        let col = if c.dark { Color::WHITE } else { smooth_core::color::rgb(0x243049) };
+        p.fill(r, r.w * 0.26, col.alpha(0.96 * opacity));
+        p.image_fit(b, r.inset(r.w * 0.10, r.h * 0.10), opacity);
+    } else {
+        p.image_fit(b, r, opacity);
     }
-    opaque > 0 && opaque * 4 * 10 < bytes.len() * 9 && lost * 10 >= opaque * 9
 }
 
 #[test]
 fn dock_backs_only_low_contrast_marks() {
+    let low_contrast = |px: &[u8], dark| Bitmap::new(2, 1, px.to_vec()).needs_backing(dark);
     let black = [0, 0, 0, 255, 0, 0, 0, 0];
     let white = [255, 255, 255, 255, 0, 0, 0, 0];
     assert!(low_contrast(&black, true) && !low_contrast(&black, false));
     assert!(low_contrast(&white, false) && !low_contrast(&white, true));
     assert!(!low_contrast(&[0, 80, 233, 255, 0, 0, 0, 0], true));
+    let logo = Bitmap::new(2, 1, black.to_vec());
+    for dark in [true, false, true, false] {
+        assert_eq!(logo.needs_backing(dark), dark);
+    }
+    assert!(!Bitmap::new(1, 1, vec![0, 0, 0, 255]).needs_backing(true));
 }
 
 pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
     match d {
-        Drawn::Icon(b, o) => {
-            if low_contrast(&b.bgra, c.dark) {
-                let col = if c.dark { Color::WHITE } else { smooth_core::color::rgb(0x243049) };
-                p.fill(r, r.w * 0.26, col.alpha(0.96));
-                p.image_fit(b, r.inset(r.w * 0.10, r.h * 0.10), *o);
-            } else {
-                p.image_fit(b, r, *o)
+        Drawn::Tray(icon, badge, dark) => {
+            app_image(p, c, icon, r, 1.);
+            if let Some(tint) = badge {
+                use smooth_core::color::rgb;
+                let radius = (r.w * 0.27 * p.scale).round() * 0.5 / p.scale;
+                let x = r.right() - radius;
+                let y = r.bottom() - radius;
+                p.circle(x, y, radius + 0.9, rgb(if *dark { 0x172134 } else { 0xffffff }).alpha(0.85));
+                p.circle(x, y, radius, rgb(*tint));
             }
         }
+        Drawn::Icon(b, o) => app_image(p, c, b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
         Drawn::Start => {

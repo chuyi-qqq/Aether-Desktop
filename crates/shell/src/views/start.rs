@@ -91,12 +91,29 @@ pub fn groups(apps: &[smooth_platform::apps::App]) -> Vec<(char, Vec<usize>)> {
 fn section_size(n: usize) -> f32 {
     GROUP + ITEM * n.div_ceil(2) as f32 + 6.
 }
-fn index(ui: &mut Ui, mut r: Rect, top: f32) {
+fn index_grid(height: f32) -> (usize, usize, f32) {
+    let n = ALPHA.len() + 1;
+    let cols = (2..=4).find(|cols| height >= n.div_ceil(*cols) as f32 * 23.).unwrap_or(4);
+    let rows = n.div_ceil(cols);
+    (cols, rows, (height / rows as f32).min(28.))
+}
+
+#[test]
+fn index_cells_fit_short_and_tall_panels() {
+    for height in [168., 200., 270., 320., 350., 492.] {
+        let (cols, rows, h) = index_grid(height);
+        assert!(cols * rows > ALPHA.len() && h >= 23. && h * rows as f32 <= height + 0.01);
+    }
+}
+
+fn index(ui: &mut Ui, area: &mut Rect, top: f32) {
     let c = ui.c;
-    let h = (r.h / 14.).min(28.);
-    r.h = h * 14.;
+    let (cols, rows, h) = index_grid(area.h);
+    let mut r = area.cut_right(4. + cols as f32 * 27.);
+    area.cut_right(10.);
+    r.h = h * rows as f32;
     ui.p.fill(r, 14., c.text.alpha(0.043));
-    let cell = |i: usize| rect(r.x + 2. + (i % 2) as f32 * (r.w - 4.) * 0.5, r.y + (i / 2) as f32 * h, (r.w - 4.) * 0.5, h);
+    let cell = |i: usize| rect(r.x + 2. + (i % cols) as f32 * 27., r.y + (i / cols) as f32 * h, 27., h);
     let up = cell(0);
     ui.p.icon(g::UP, up, 12., c.accent);
     ui.spot(up, "回到顶部", 8., Act::JumpStart(0.)).tip = Some("回到顶部".into());
@@ -161,10 +178,8 @@ pub fn draw(ui: &mut Ui) {
     a.cut_bottom(10.0);
     let mut list = 30. + pinned(st).len().div_ceil(COLS).max(1) as f32 * TILE + if recent(st) > 0 { 34. + recent(st).div_ceil(2) as f32 * 48. } else { 0. };
     if show_apps(st) {
-        let idx = a.cut_right(58.);
-        a.cut_right(10.);
         list += 42.;
-        index(ui, idx, list);
+        index(ui, &mut a, list);
         list += st.app_groups.iter().map(|(_, items)| section_size(items.len())).sum::<f32>();
     }
     ui.out.body = Some((a, list));
@@ -240,7 +255,7 @@ pub fn body(ui: &mut Ui) {
     }
     let mut top = a.cut_top(42.).inset(6., 0.);
     ui.right(&format!("{} 个应用", st.app_groups.iter().map(|(_, items)| items.len()).sum::<usize>()), top.cut_right(100.), 12., 450, c.dim);
-    ui.text(tr("All apps"), top, 14., 650, c.text);
+    ui.text(tr("All apps"), top, 13., 600, c.dim);
     for (letter, items) in &st.app_groups {
         let mut band = a.cut_top(GROUP).inset(6., 0.);
         let badge = band.cut_left(25.).center(24., 24.);

@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-28, based on Smooth 0.6.0.
 //! The bar: the islands and the pill at rest.
 use crate::state::*;
 use crate::ui::*;
@@ -12,7 +12,7 @@ use smooth_core::i18n::{plural, span, tr};
 use smooth_core::{rect, Rect};
 
 pub const HEADER: f32 = 38.0;
-pub const PAD: f32 = 5.0;
+pub const PAD: f32 = 7.0;
 /// One resting height for every section of the dock.
 pub fn height(st: &State) -> f32 {
     (st.cfg.bar.icon_size + 16.0).max(42.0)
@@ -24,7 +24,7 @@ fn app_size(st: &State) -> f32 {
     (st.cfg.bar.icon_size * 0.89).round().max(22.0)
 }
 fn tray_size(st: &State) -> f32 {
-    (app_size(st) * 0.81).round().clamp(19.0, 32.0)
+    (app_size(st) * 0.84).round().clamp(19.0, 34.0)
 }
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
@@ -86,15 +86,16 @@ pub fn completion(ui: &mut Ui) {
 pub fn draw(ui: &mut Ui, i: Island) {
     let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);
     let sh = ui.p.shared();
-    if c.dark && matches!(i, Island::Pill | Island::Performance | Island::Apps | Island::Status | Island::Tray) {
+    if !(i == Island::Status && st.cfg.bar.dual()) {
         let a = ui.p.area();
-        let alpha = if i == Island::Apps { 0.20 } else { 0.09 };
-        ui.p.fill_gradient(a, super::radius(&What::Island(i), a.h), &[(0.0, smooth_core::color::rgb(0xd8e6ff).alpha(alpha)), (1.0, smooth_core::color::rgb(0x94aeed).alpha(alpha * 0.65))], false);
+        let sheen = if c.dark { smooth_core::color::rgb(0xc6dcff) } else { Color::WHITE };
+        let top = if c.dark { 0.085 } else { 0.15 };
+        ui.p.fill_gradient(a, super::radius(&What::Island(i), a.h), &[(0., sheen.alpha(top)), (0.46, sheen.alpha(top * 0.46)), (1., sheen.alpha(top * 0.25))], false);
     }
     if i == Island::Pill && st.pill() == Pill::Media {
         let a = ui.p.area();
         let accent = music_color(st);
-        ui.p.fill_gradient(a, super::radius(&What::Island(i), a.h), &[(0., accent.alpha(0.25)), (0.6, accent.alpha(0.08)), (1., accent.alpha(0.16))], true);
+        ui.p.fill_gradient(a, super::radius(&What::Island(i), a.h), &[(0., accent.alpha(0.10)), (0.6, accent.alpha(0.03)), (1., accent.alpha(0.0))], true);
     }
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
@@ -276,9 +277,9 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     let cell = size + 11.0;
     let slots = ((ctx.w * 0.18 / cell) as usize).max(2);
     let visible = if pins.len() > slots { slots - 1 } else { pins.len() };
-    f.gap(5.0);
+    f.gap(7.0);
     for &i in &pins[..visible] {
-        f.add(cell, |ui, r| super::quick::tray_icon(ui, i, r.center(cell, cell), size));
+        f.add(cell, |ui, r| super::quick::tray_icon(ui, i, r.center(cell, cell), size, true));
     }
     if visible < pins.len() {
         f.add(36.0, |ui, r| {
@@ -286,7 +287,7 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
             ui.spot(r, tr("In the background"), 11.0, Act::Toggle(What::Quick(Quick::Tray)));
         });
     }
-    f.gap(5.0);
+    f.gap(7.0);
 }
 
 fn performance(f: &mut Flow, st: &State) {
@@ -294,7 +295,7 @@ fn performance(f: &mut Flow, st: &State) {
     let c = f.c;
     f.gap(5.);
     for (i, light) in [(0, 0x76daff), (1, 0xbfaaff), (4, 0xff96bb)] {
-        f.add(73., |ui, r| {
+        f.add(77., |ui, r| {
             let label = METRICS[i];
             let now = st.performance.back().and_then(|s| s.v[i]);
             let v = now.map_or_else(|| "—".to_owned(), |n| format!("{:.0}%", n.clamp(0., 100.)));
@@ -303,12 +304,12 @@ fn performance(f: &mut Flow, st: &State) {
             spot.detail = v.clone();
             spot.tip = Some(text);
             if i != 0 {
-                ui.p.fill(rect(r.x, r.y + 10., 1., r.h - 20.), 0.5, c.line);
+                ui.p.fill(rect(r.x, r.cy() - 10., 1., 20.), 0.5, c.text.alpha(0.16));
             }
             let tint = smooth_core::color::rgb(if c.dark { light } else { COLORS[i] });
-            let mut a = r.inset(6., (r.h * 0.13).floor());
+            let mut a = r.inset(6., (r.h * 0.14).round());
             let mut label_area = a.cut_top(17.);
-            ui.text(label, label_area.cut_left(25.), 10.7, 600, tint);
+            ui.text(label, label_area.cut_left(27.), 10.7, 600, c.text.alpha(0.83));
             ui.right(&v, label_area, 11.8, 650, c.text);
             a.cut_top(2.);
             let mut chart = [0.; 24];
@@ -324,7 +325,7 @@ fn performance(f: &mut Flow, st: &State) {
                 _ => {
                     let left = (24 - count) as f32 * a.w / 23.;
                     a.cut_left(left);
-                    ui.p.chart(a, &chart[24 - count..], 1.5, tint, true);
+                    ui.p.chart(a, &chart[24 - count..], 1.5, tint, i != 1);
                 }
             }
         });
@@ -430,8 +431,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, header: bool) {
             f.add(cell, |ui, r| {
                 for (dy, dx) in [(-4.0, 3.0), (4.0, -3.0)] {
                     let y = r.cy() + dy * scale;
-                    ui.p.fill(rect(r.cx() - 7.0 * scale, y - 0.7 * scale, 14.0 * scale, 1.4 * scale), 0.7, c.text);
-                    ui.p.circle(r.cx() + dx * scale, y, 2.4 * scale, c.text);
+                    ui.p.fill(rect(r.cx() - 7.0 * scale, y - 0.6 * scale, 14.0 * scale, 1.2 * scale), 0.6, c.text);
+                    ui.p.circle(r.cx() + dx * scale, y, 2.0 * scale, c.text);
                 }
                 let s = ui.spot(r, "控制中心", 10.0, Act::Toggle(What::Quick(Quick::Main)));
                 s.tip = Some("控制中心 · 右键查看系统选项".into());
@@ -442,7 +443,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, header: bool) {
                     ui.spot(r, "桌面外观", 10.0, Act::Open(What::Settings(Page::Desktop)));
                 });
             }
-            f.add(9.0, |ui, r| ui.p.fill(r.center(1.0, 22.0), 0.5, c.text.alpha(0.22)));
+            f.add(9.0, |ui, r| ui.p.fill(r.center(1.0, 20.0), 0.5, c.text.alpha(0.16)));
             let clock = st.clock(minutes(st.now));
             let date = format!("{}月{}日", day.m, day.d);
             let dw = f.sh.measure(&date, 11.0, 450, None).0;
@@ -604,14 +605,48 @@ pub fn tools_width(st: &State) -> f32 {
     let count = dock_tools(st).count() + 1;
     9.0 + slot(st) * count as f32
 }
+fn running_mark(slot: Rect, scale: f32, active: bool, multiple: bool) -> Rect {
+    let h = (3.5 * scale).round();
+    let w = if active {
+        (11. * scale).round()
+    } else if multiple {
+        (7. * scale).round()
+    } else {
+        h
+    };
+    let x = (slot.cx() * scale - 0.5 * w).round();
+    let y = ((slot.bottom() - 4.5) * scale - 0.5 * h).round();
+    rect(x / scale, y / scale, w / scale, h / scale)
+}
+
+#[test]
+fn running_marks_align_on_fractional_displays() {
+    for scale in [1., 1.25, 1.5, 1.75, 2.] {
+        for size in [22., 32., 43., 56.] {
+            let slot = rect(3.2, 0., size + 11., size + 16.);
+            let dot = running_mark(slot, scale, false, false);
+            let group = running_mark(slot, scale, false, true);
+            let active = running_mark(slot, scale, true, true);
+            assert!(dot.w == dot.h && dot.w < group.w && group.w < active.w);
+            for mark in [dot, group, active] {
+                assert!((mark.cx() - slot.cx()).abs() * scale <= 0.501);
+                assert!(mark.y >= slot.cy() + size * 0.5 && mark.bottom() < slot.bottom());
+                for value in [mark.x, mark.y, mark.w, mark.h] {
+                    assert!((value * scale - (value * scale).round()).abs() < 0.001);
+                }
+            }
+        }
+    }
+}
+
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     let icon = app_size(st);
     let cell = slot(st);
-    let image = |r: Rect| r.center(icon, icon).offset(0.0, -1.0);
+    let image = |r: Rect, scale: f32| super::quick::icon_target(r.offset(0., -1.), icon, scale);
     f.gap(PAD);
     f.add(cell, |ui, r| {
-        ui.out.sprites.push(Sprite { key: START.into(), r: image(r), draw: Drawn::Start, magnify: true });
+        ui.out.sprites.push(Sprite { key: START.into(), r: image(r, ui.p.scale), draw: Drawn::Start, magnify: true });
         let s = ui.spot(r, tr("Start"), 11.0, Act::Toggle(What::Start));
         s.alt = Control::Start.menu();
         s.pic = Some(START.into());
@@ -630,7 +665,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             s.tip = Some(name.clone());
             s.drag = Some(t.id.clone());
             s.pic = s.drag.clone();
-            let icon = image(r);
+            let icon = image(r, ui.p.scale);
             let key = st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id);
             let draw = match ui.st.icon(key) {
                 Some(b) => Drawn::Icon(b, 1.0),
@@ -638,21 +673,19 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             };
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
             if !t.windows.is_empty() {
-                let w = if on {
-                    16.0
-                } else if t.windows.len() > 1 {
-                    9.0
-                } else {
-                    4.0
-                };
+                let mark = running_mark(r, ui.p.scale, on, alert || t.windows.len() > 1);
                 let col = if alert {
                     c.warn
                 } else if on {
-                    c.accent
+                    if c.dark {
+                        c.accent.mix(Color::WHITE, 0.32)
+                    } else {
+                        c.accent
+                    }
                 } else {
-                    c.faint
+                    c.text.alpha(if c.dark { 0.76 } else { 0.62 })
                 };
-                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.0), draw: Drawn::Dot(col), magnify: false });
+                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: mark, draw: Drawn::Dot(col), magnify: false });
             }
         });
     }
@@ -668,7 +701,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         for (id, name, page, glyph) in dock_tools(st) {
             f.add(cell, |ui, r| {
                 let key = format!("tool:{id}");
-                ui.out.sprites.push(Sprite { key: key.clone(), r: image(r), draw: Drawn::Module(glyph), magnify: true });
+                ui.out.sprites.push(Sprite { key: key.clone(), r: image(r, ui.p.scale), draw: Drawn::Module(glyph), magnify: true });
                 let s = ui.spot(r, name, 11.0, crate::aether::target(page));
                 s.pic = Some(key);
                 s.tip = Some(name.into());
@@ -676,7 +709,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             });
         }
         f.add(cell, |ui, r| {
-            ui.out.sprites.push(Sprite { key: "tool:settings".into(), r: image(r), draw: Drawn::Settings, magnify: true });
+            ui.out.sprites.push(Sprite { key: "tool:settings".into(), r: image(r, ui.p.scale), draw: Drawn::Settings, magnify: true });
             let s = ui.spot(r, "桌面设置", 11.0, Act::Open(What::Settings(Page::Desktop)));
             s.pic = Some("tool:settings".into());
             s.tip = Some("桌面设置".into());
@@ -737,7 +770,10 @@ fn pill(f: &mut Flow, st: &State) {
             f.add(30.0, |ui, r| {
                 let r = r.center(30.0, 30.0);
                 match &st.cover {
-                    Some(k) => ui.p.image(&k.1, r, 9.0, 1.0),
+                    Some(k) => {
+                        ui.p.image(&k.1, r, 9.0, 1.0);
+                        ui.p.stroke(r, 9., 1., if c.dark { Color::WHITE.alpha(0.18) } else { Color::BLACK.alpha(0.10) });
+                    }
                     None => ui.picture(&IconRef::App(t.app.clone()), r),
                 }
             });

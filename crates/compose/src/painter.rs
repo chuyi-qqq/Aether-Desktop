@@ -225,13 +225,31 @@ pub struct Bitmap {
     pub h: u32,
     /// Premultiplied BGRA.
     pub bgra: Vec<u8>,
+    backing: [std::cell::OnceCell<bool>; 2],
     gpu: RefCell<Option<(u64, ID2D1Bitmap1)>>,
 }
 
 impl Bitmap {
     pub fn new(w: u32, h: u32, bgra: Vec<u8>) -> Rc<Bitmap> {
         assert_eq!(bgra.len(), (w * h * 4) as usize);
-        Rc::new(Bitmap { w, h, bgra, gpu: RefCell::new(None) })
+        Rc::new(Bitmap { w, h, bgra, backing: Default::default(), gpu: RefCell::new(None) })
+    }
+
+    pub fn needs_backing(&self, dark: bool) -> bool {
+        *self.backing[dark as usize].get_or_init(|| {
+            let (mut opaque, mut lost) = (0usize, 0usize);
+            for px in self.bgra.as_chunks::<4>().0 {
+                let a = px[3] as usize;
+                if a < 96 {
+                    continue;
+                }
+                opaque += 1;
+                if px[..3].iter().all(|&v| if dark { (v as usize) * 4 < a } else { (v as usize) * 5 > a * 4 }) {
+                    lost += 1;
+                }
+            }
+            opaque > 0 && opaque * 4 * 10 < self.bgra.len() * 9 && lost * 10 >= opaque * 9
+        })
     }
 }
 
@@ -298,6 +316,14 @@ impl<'a> Painter<'a> {
         let end = if horizontal { (a.right(), a.y) } else { (a.x, a.bottom()) };
         if let Some(b) = self.gradient(stops, (a.x, a.y), end) {
             unsafe { self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &b) }
+        }
+    }
+    pub fn rim(&self, a: Rect, radius: f32, width: f32, col: Color) {
+        let a = a.inset(width / 2., width / 2.);
+        let q = (radius - width / 2.).max(0.).min(a.w / 2.).min(a.h / 2.);
+        let stops = [(0., col), (1., col.alpha(col.a * 0.3))];
+        if let Some(b) = self.gradient(&stops, (a.x, a.y), (a.x, a.bottom())) {
+            unsafe { self.dc.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &b, width, None) }
         }
     }
     pub fn stroke(&self, a: Rect, radius: f32, width: f32, col: Color) {
@@ -505,7 +531,7 @@ impl<'a> Painter<'a> {
     }
     /// Black pixels of a rounded, blurred box: the shadow texture.
     pub(crate) fn raw(&self, w: u32, h: u32, bgra: &[u8]) {
-        let b = Bitmap { w, h, bgra: bgra.to_vec(), gpu: RefCell::new(None) };
+        let b = Bitmap::new(w, h, bgra.to_vec());
         if let Some(img) = self.upload(&b) {
             unsafe { self.dc.DrawBitmap(&img, Some(&r(rect(0.0, 0.0, w as f32 / self.scale, h as f32 / self.scale))), 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None) }
         }

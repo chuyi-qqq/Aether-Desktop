@@ -1,7 +1,7 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-28, based on Smooth 0.6.0.
 //! A piece of glass together with what is in it. Painting happens only here; everything that
 //! moves is handed to the compositor.
-use crate::state::{Field, State, What};
+use crate::state::{Act, Field, State, What};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
@@ -42,7 +42,7 @@ fn tile(k: f32) -> f32 {
     (TILE * k).round() / k
 }
 /// How much an icon grows right under the pointer.
-const GROWTH: f32 = 1.20;
+const GROWTH: f32 = 1.06;
 
 pub fn px(r: Rect, k: f32) -> Rect {
     let (x, y) = ((r.x * k).round(), (r.y * k).round());
@@ -246,6 +246,9 @@ pub struct Page {
     size: Rect,
     body: Option<Body>,
     hover: Option<Frame>,
+    hot_pin: Option<String>,
+    letter: Option<Frame>,
+    jump_target: Option<f32>,
     ring: Option<Frame>,
     focus: Option<Frame>,
     caret: Option<Caret>,
@@ -275,6 +278,9 @@ impl Page {
             size: Rect::default(),
             body: None,
             hover: None,
+            hot_pin: None,
+            letter: None,
+            jump_target: None,
             ring: None,
             focus: None,
             caret: None,
@@ -312,7 +318,7 @@ impl Page {
             glass.pin(&self.root, p.w, p.h)?;
             glass.pin(&self.above, p.w, p.h)?;
             // These are as large as the page.
-            for f in [self.hover.take(), self.ring.take(), self.focus.take()].into_iter().flatten() {
+            for f in [self.hover.take(), self.ring.take(), self.focus.take(), self.letter.take()].into_iter().flatten() {
                 self.drop_part(&f.visual);
             }
         }
@@ -349,6 +355,7 @@ impl Page {
                         glide(&b.scroller, 0.0, -(b.scroll * k).round(), None)?;
                     }
                     // It must be in its place before it is seen for the first time.
+                    self.jump_target = None;
                     b.mark(k, None)?;
                     self.body = Some(b);
                 }
@@ -366,6 +373,7 @@ impl Page {
                 }
             }
         }
+        self.sync_letter(cx, w)?;
         if swap {
             // Places have new numbers: no frame may stay on the place it had.
             self.hover(cx, None)?;
@@ -491,7 +499,7 @@ impl Page {
                     let (holder, l) = live.pic.as_ref().unwrap();
                     if fresh || changed || l.stale() {
                         // Twice the pixels where the picture may grow.
-                        let more = if s.magnify { 2.0 } else { 1.0 };
+                        let more = if s.magnify || s.key.starts_with("pin:") { 2.0 } else { 1.0 };
                         l.paint(s.r.w, s.r.h, k * more, |p| {
                             let a = p.area();
                             draw_sprite(p, &cx.st.pal, &s.draw, a)
@@ -505,11 +513,14 @@ impl Page {
                         let ground = if s.draw == Drawn::Start { r.h / 2.0 } else { self.ground(cx, r.h) };
                         l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
                     }
-                    if (fresh || changed) && s.magnify {
-                        holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: self.ground(cx, r.h), Z: 0.0 })?;
-                        if cx.st.cfg.bar.magnify && !cx.motion.reduced {
-                            cx.lens.attach(&holder.cast()?, crate::views::bar::slot(cx.st) * 1.66 * k, GROWTH)?;
-                        }
+                    if (fresh || changed) && (s.magnify || s.key.starts_with("pin:")) {
+                        // Anchor a little beyond the edge to lift the icon by 2 DIP at full scale.
+                        let offset = 2. * k / (GROWTH - 1.);
+                        let anchor = if cx.st.cfg.bar.edge == Edge::Bottom { r.h * 0.5 + offset } else { r.h * 0.5 - offset };
+                        holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: anchor, Z: 0.0 })?;
+                    }
+                    if (fresh || changed) && s.magnify && cx.st.cfg.bar.magnify && !cx.motion.reduced {
+                        cx.lens.attach(&holder.cast()?, crate::views::bar::slot(cx.st) * 1.26 * k, GROWTH)?;
                     }
                     if self.held.as_deref() != Some(&s.key) {
                         glide(holder, r.x, r.y, cx.motion.follow().filter(|_| !fresh))?;
@@ -523,11 +534,11 @@ impl Page {
             live.sprite = s.clone();
             self.sprites.insert(s.key.clone(), live);
         }
-        let out = cx.motion.popover();
+        let out = cx.motion.dismiss();
         for (_, l) in old {
             let v: Visual = match (&l.pic, &l.dot) {
                 (Some((holder, l)), _) => {
-                    zoom(&l.visual, None, 0.4, out)?;
+                    zoom(&l.visual, None, 0.78, out)?;
                     holder.cast()?
                 }
                 (_, Some(d)) => d.visual.cast()?,
@@ -535,6 +546,16 @@ impl Page {
             };
             fade(&v, None, 0.0, out, Duration::ZERO)?;
             self.gone.push((self.above.clone(), v, Instant::now() + out));
+        }
+        if let Some(key) = self.hot_pin.as_ref() {
+            if let Some((holder, _)) = self.sprites.get(key).and_then(|s| s.pic.as_ref()) {
+                if cx.motion.reduced || !cx.st.cfg.bar.magnify {
+                    scale(holder, None, 1., None, Duration::ZERO)?;
+                    self.hot_pin = None;
+                }
+            } else {
+                self.hot_pin = None;
+            }
         }
         self.out.sprites = list;
         Ok(())
@@ -562,7 +583,7 @@ impl Page {
         let v: Visual = l.visual.cast()?;
         match p {
             _ if cx.motion.reduced => Ok(()),
-            Poke::Down => scale(&v, None, 0.8, cx.motion.feedback(), Duration::ZERO),
+            Poke::Down => scale(&v, None, 0.92, cx.motion.feedback(), Duration::ZERO),
             Poke::Up => scale(&v, None, 1.0, cx.motion.bounce(), Duration::ZERO),
             Poke::Hop(_) if cx.motion.hop().is_zero() => scale(&v, None, 1.0, cx.motion.bounce(), Duration::ZERO),
             // A smaller hop takes less time.
@@ -669,6 +690,15 @@ impl Page {
 
     pub fn hover(&mut self, cx: &Cx, p: Option<Place>) -> Result<()> {
         let k = cx.scale;
+        let pin = p.and_then(|place| self.spot(place)?.pic.as_deref()).filter(|key| key.starts_with("pin:") && cx.st.cfg.bar.magnify && !cx.motion.reduced);
+        if self.hot_pin.as_deref() != pin {
+            for (key, size) in [(self.hot_pin.as_deref(), 1.), (pin, GROWTH)] {
+                if let Some((holder, _)) = key.and_then(|key| self.sprites.get(key)?.pic.as_ref()) {
+                    scale(holder, None, size, cx.motion.follow(), Duration::ZERO)?;
+                }
+            }
+            self.hot_pin = pin.map(str::to_string);
+        }
         let glow = p.and_then(|p| self.spot(p).and_then(|s| Some((p, s.r, s.glow?))));
         let (time, spring) = (cx.motion.content_in().mul_f32(0.6), cx.motion.feedback());
         // Within a list the highlight slides, across the page it does not.
@@ -736,9 +766,56 @@ impl Page {
                     b.focus = Some(f);
                 }
                 b.focus.as_ref().unwrap().go(px(r, k), q * k, None, Duration::ZERO)?;
-                b.show(cx, w, r)
+                self.show_body(cx, w, r)
             }
         }
+    }
+
+    pub fn reopen(&mut self, cx: &Cx, w: &What) -> Result<()> {
+        self.hover(cx, None)?;
+        self.focus(cx, w, None)?;
+        self.jump_target = None;
+        if let Some(b) = &mut self.body {
+            let at = if matches!(w, What::Settings(_)) && self.out.settings_hits.is_none() { (cx.st.setting_target.unwrap_or_default() - 40.).clamp(0., b.limit()) } else { 0. };
+            if b.scroll != at {
+                b.resume(cx, w, at)?;
+            }
+        }
+        self.sync_letter(cx, w)
+    }
+
+    #[cfg(test)]
+    pub fn highlighted_letter(&self) -> Option<Rect> {
+        self.letter.as_ref().and_then(Frame::at)
+    }
+
+    // The index lives outside the scroll clip. Move one compositor highlight
+    // rather than repainting the search field and buttons on every wheel tick.
+    fn sync_letter(&mut self, cx: &Cx, w: &What) -> Result<()> {
+        if !matches!(w, What::Start) && self.letter.is_none() {
+            return Ok(());
+        }
+        let cell = self.body.as_ref().and_then(|b| {
+            let at = self.jump_target.unwrap_or_else(|| if b.limit() > 0. && b.scroll >= b.limit() { f32::MAX } else { b.scroll });
+            self.out.spots.iter().rev().find_map(|s| match s.act {
+                Act::JumpStart(y) if y > 0. && y <= at => Some(s.r),
+                _ => None,
+            })
+        });
+        if let Some(r) = cell {
+            if self.letter.is_none() {
+                let f = Frame::new(cx.gfx, (self.size.w, self.size.h), 0., cx.st.pal.accent.alpha(0.24))?;
+                self.root.Children()?.InsertAbove(&f.visual, &self.chrome.visual)?;
+                self.letter = Some(f);
+            }
+            let f = self.letter.as_ref().unwrap();
+            let r = px(r.inset(1., 1.), cx.scale);
+            let near = f.at().is_some_and(|a| (a.cy() - r.cy()).abs() <= r.h * 1.5);
+            f.go(r, 7. * cx.scale, cx.motion.follow().filter(|_| near), cx.motion.content_out())?;
+        } else if let Some(f) = &self.letter {
+            f.hide(cx.motion.content_out())?;
+        }
+        Ok(())
     }
 
     /// Bring what is selected in the scrolled part into view.
@@ -746,14 +823,30 @@ impl Page {
         if matches!(w, What::Settings(_)) && self.out.settings_hits.is_some() {
             return self.jump(cx, w, 0.);
         }
-        match self.body.as_mut().and_then(|b| Some((b.out.ring?.0, b))) {
-            Some((r, b)) => b.show(cx, w, r),
+        match self.body.as_ref().and_then(|b| b.out.ring) {
+            Some((r, _)) => self.show_body(cx, w, r),
             None => Ok(()),
         }
+    }
+    fn show_body(&mut self, cx: &Cx, w: &What, r: Rect) -> Result<()> {
+        if let Some(b) = &mut self.body {
+            let old = b.scroll;
+            b.show(cx, w, r)?;
+            if b.scroll != old {
+                self.jump_target = None;
+                self.sync_letter(cx, w)?;
+            }
+        }
+        Ok(())
     }
     pub fn jump(&mut self, cx: &Cx, w: &What, y: f32) -> Result<()> {
         if let Some(b) = &mut self.body {
             b.go(cx, w, y, if (y - b.scroll).abs() < b.area.h * 1.45 { cx.motion.scroll() } else { None })?;
+            // Several final letters can share the same clamped bottom offset.
+            if matches!(w, What::Start) {
+                self.jump_target = Some(y);
+                self.sync_letter(cx, w)?;
+            }
         }
         Ok(())
     }
@@ -761,7 +854,15 @@ impl Page {
     pub fn scroll(&mut self, cx: &Cx, w: &What, by: f32) -> Result<bool> {
         let spring = cx.motion.scroll();
         match self.body.as_mut().filter(|b| b.limit() > 0.0) {
-            Some(b) => b.go(cx, w, b.scroll + by, spring).map(|_| true),
+            Some(b) => {
+                let old = b.scroll;
+                b.go(cx, w, b.scroll + by, spring)?;
+                if old != b.scroll {
+                    self.jump_target = None;
+                    self.sync_letter(cx, w)?;
+                }
+                Ok(true)
+            }
             None => Ok(false),
         }
     }
@@ -874,6 +975,8 @@ impl Surface {
         next.paint(cx, &self.glass, &self.what, self.rect, false)?;
         if let (Some(b), Some(old)) = (&mut next.body, &self.page.body) {
             b.resume(cx, &self.what, old.scroll)?;
+            next.jump_target = self.page.jump_target;
+            next.sync_letter(cx, &self.what)?;
         }
         std::mem::replace(&mut self.page, next).remove(&self.glass);
         Ok(())
