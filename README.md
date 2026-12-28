@@ -1,4 +1,4 @@
-# Aether Desktop 0.4.6
+# Aether Desktop 0.4.7
 
 Windows 11 桌面扩展，使用 Rust 和 Windows 合成器绘制 Dock、开始菜单、快捷设置与媒体胶囊。基于 [Smooth 0.6.0](https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f) 修改，项目遵循 [GPL-3.0-only](LICENSE)。
 
@@ -10,13 +10,19 @@ Windows 11 桌面扩展，使用 Rust 和 Windows 合成器绘制 Dock、开始�
 | --- | --- |
 | `--quit` | 请求使用同一数据目录的 Aether 正常退出，交还任务栏 |
 | `--restore` | 异常退出后恢复 Windows 任务栏 |
-| `--folder-status` | 检查文件夹、磁盘、此电脑的关联状态与任务管理器入口 |
+| `--folder-status` | 只读检查 Arke 注册线索、旧版关联与任务管理器入口 |
 | `--restore-folders` | 还原本副本负责的文件夹关联。与恢复任务栏相互独立 |
+
+## 0.4.7 的变化
+
+- **Arke 自己接管文件夹与 Win+E**。Aether 只保留启动入口和只读检查。升级前用原版本释放旧关联，具体见[升级与恢复](RECOVERY.md)。新版不自动改写旧关联，旧配置中的 `file_key` 不再生效。
+- `--files [目录]` 支持普通盘符目录和标准 UNC 共享。共享路径直接交给 Windows 处理。与正在运行的同数据目录副本同步读取管理器偏好，避免刚改完开关又读到旧值。
+- 重用短文本和图标的 DirectWrite 排版。QQ、微信等多用途进程增加窗口样式判断，减少普通全屏窗口被当作截图的情况。
 
 ## 0.4.6 的变化
 
 - 文件管理器改为 [Arke](https://github.com/Koimsurai/Arke)。沿用上一版外部文件管理器开关，原先选择 Windows 的用户仍使用 Windows。Argus 不受影响。
-- 支持 Arke 当前用户和全机安装。Win+E、文件管理按钮和“此电脑”按 Arke 的启动偏好打开。本地文件夹与磁盘路径单独传入。请避免同时让 Arke 与 Aether 接管同一系统入口。
+- 支持 Arke 当前用户和全机安装。本地文件夹与磁盘路径单独传入。
 
 ## 0.4.5 的变化
 
@@ -29,7 +35,7 @@ Windows 11 桌面扩展，使用 Rust 和 Windows 合成器绘制 Dock、开始�
 - 便携版手动启动。同目录的 AetherData 存放配置和本机数据。升级前先看[设置迁移与回退](RECOVERY.md)。
 - 设置顶部支持 Ctrl+F，输入名称、功能说明或快捷键。Enter 定位第一项，Esc 清空。条件项随父开关显示，结果会列出所属分组。
 - 文件管理优先唤起已安装的 [Arke](https://github.com/Koimsurai/Arke)，任务管理和性能优先唤起 [Argus](https://github.com/Ray-lea/Argus)。关闭偏好、安装版未识别或进程创建失败时回退 Windows。程序自身启动后遇到的错误由原应用处理。没有安装器捆绑、后台升级器或特权服务。各自配置和升级由原项目负责。
-- 快捷键与文件夹接管可分别开关。快捷键仅在桌面运行且游戏模式未接管时有效。文件夹关联在退出后仍然生效。只支持普通本地盘符路径，不接管打开或保存文件对话框。Argus 已运行时可能仅激活原窗口。
+- Win+E 交由系统与 Arke 处理。若系统已有接管，即使选择 Windows 也可能由系统转交第三方。Aether 不修改文件对话框。Ctrl+Shift+Esc 仍可独立设置，Argus 已运行时可能仅激活原窗口。
 - 底栏性能模块使用系统总量和最近 60 个样本。点击可请求 Argus 性能页。图表最多显示最近 24 点。单独展开 CPU 或内存排行时才读取相应排行。
 
 ## 媒体中心

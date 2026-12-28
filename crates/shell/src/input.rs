@@ -14,7 +14,7 @@ use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item};
 use smooth_core::{rect, Rect};
-use smooth_platform::{audio, clipboard, keys, taskbar, util, wins};
+use smooth_platform::{audio, clipboard, keys, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -1165,9 +1165,8 @@ impl App {
             }
         };
         match k {
-            Key::Files if self.st.cfg.managers.file_key => self.open_manager(crate::manager::Kind::Files),
             Key::Tasks if self.st.cfg.managers.task_key => self.open_manager(crate::manager::Kind::Tasks),
-            Key::Files | Key::Tasks => (),
+            Key::Tasks => (),
             Key::Win => toggle(self, What::Start, true),
             Key::Search => toggle(self, What::Start, false),
             Key::Clips => toggle(self, What::Clips, false),
@@ -1214,7 +1213,6 @@ impl App {
                 }
                 self.choose(if back { -1 } else { 1 });
             }
-            Key::Native(k, shift) => self.native(VIRTUAL_KEY(k), shift),
             Key::SwitchKey(k) => self.switch_key(VIRTUAL_KEY(k)),
             Key::SwitchDone => {
                 let to = self.st.switch.get(self.st.selected).copied();
@@ -1224,30 +1222,6 @@ impl App {
                 }
             }
         }
-    }
-    /// What Windows does with Win and a letter. Only asked for when Windows did not get to see the keys.
-    fn native(&mut self, k: VIRTUAL_KEY, shift: bool) {
-        let program = match k {
-            VK_L => return util::session::lock(),
-            VK_UP | VK_DOWN => return wins::resize(wins::foreground(), k == VK_UP),
-            VK_S if shift => "ms-screenclip:",
-            VK_G => "ms-gamebar:",
-            VK_I => "ms-settings:",
-            VK_P => "DisplaySwitch.exe",
-            VK_E => "explorer.exe",
-            VK_R => {
-                self.close(false);
-                return util::thread("run", || {
-                    taskbar::run_dialog();
-                });
-            }
-            VK_D | VK_M => return self.show_desktop(),
-            _ => return,
-        };
-        self.close(false);
-        util::thread("open", move || {
-            util::run(program, "", false);
-        });
     }
     fn choose(&mut self, by: isize) {
         let n = self.st.switch.len();

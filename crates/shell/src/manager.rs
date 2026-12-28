@@ -23,6 +23,14 @@ fn local(p: &Path) -> bool {
         && !p.components().any(|x| matches!(x, Component::ParentDir))
         && p.to_str().is_some_and(|s| !s[2..].chars().any(|c| c.is_control() || "<>\"|:*?".contains(c)))
 }
+fn share(p: &Path) -> bool {
+    let Some(Component::Prefix(prefix)) = p.components().next() else { return false };
+    let Prefix::UNC(host, folder) = prefix.kind() else { return false };
+    [host, folder].iter().all(|part| !part.is_empty() && *part != "." && *part != "..")
+        && !p.components().any(|c| matches!(c, Component::ParentDir))
+        && p.to_str().is_some_and(|s| s.starts_with(r"\\") && !s.chars().any(|c| c.is_control() || "<>\"|:*?/".contains(c)))
+}
+
 pub fn installed(kind: Kind) -> Option<PathBuf> {
     let roots: &[HKEY] = match kind {
         Kind::Files => &[HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE],
@@ -65,6 +73,9 @@ fn plan(exe: &Path, kind: Kind, third_party: bool, dir: Option<&Path>, performan
             let canonical_parts: PathBuf = p.components().collect();
             c.arg(canonical_parts);
         }
+        (Kind::Files, Some(p)) if !third_party && share(p) => {
+            c.arg(p);
+        }
         (Kind::Files, None) => {
             // Arke 0.15 uses its own startup preference when launched without a path.
             if !third_party {
@@ -80,11 +91,15 @@ fn plan(exe: &Path, kind: Kind, third_party: bool, dir: Option<&Path>, performan
     }
     Some(c)
 }
+fn preferred(kind: Kind, live: Option<(bool, bool)>, stored: impl FnOnce() -> (bool, bool)) -> bool {
+    let (files, tasks) = live.unwrap_or_else(stored);
+    match kind {
+        Kind::Files => files,
+        Kind::Tasks => tasks,
+    }
+}
 pub fn dispatch(kind: Kind, dir: Option<&Path>, performance: bool) -> bool {
-    let prefer = Config::load(&util::data_dir().join("config.toml")).is_ok_and(|cfg| match kind {
-        Kind::Files => cfg.managers.use_arke,
-        Kind::Tasks => cfg.managers.use_argus,
-    });
+    let prefer = preferred(kind, crate::win::providers(), || Config::load(&util::data_dir().join("config.toml")).map(|cfg| (cfg.managers.use_arke, cfg.managers.use_argus)).unwrap_or_default());
     launch(kind, dir, performance, prefer)
 }
 fn fallback(prefer: bool, mut run: impl FnMut(bool) -> bool) -> bool {
@@ -94,11 +109,11 @@ pub fn launch(kind: Kind, dir: Option<&Path>, performance: bool, prefer: bool) -
     if std::env::var_os("AETHER_TEST").is_some() {
         return false;
     }
-    if let Some(p) = dir {
-        if !local(p) || !p.is_dir() {
-            return false;
-        }
-    }
+    let prefer = match dir {
+        Some(p) if share(p) => false,
+        Some(p) if !local(p) || !p.is_dir() => return false,
+        _ => prefer,
+    };
     fallback(prefer, |ext| {
         let path = if ext { installed(kind) } else { system(kind) };
         path.and_then(|p| plan(&p, kind, ext, dir, performance)).is_some_and(|mut c| c.spawn().is_ok())
@@ -108,6 +123,29 @@ pub fn launch(kind: Kind, dir: Option<&Path>, performance: bool, prefer: bool) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn live_preference_precedes_deferred_save() {
+        for files in [false, true] {
+            for tasks in [false, true] {
+                for (kind, value) in [(Kind::Files, files), (Kind::Tasks, tasks)] {
+                    assert_eq!(preferred(kind, Some((files, tasks)), || unreachable!()), value);
+                    assert_eq!(preferred(kind, None, || (files, tasks)), value);
+                }
+            }
+        }
+    }
+    #[test]
+    fn unc_goes_only_to_windows() {
+        let exe = Path::new(r"C:\Windows\explorer.exe");
+        for s in [r"\\host\shared", r"\\host\资料\foo & bar"] {
+            let c = plan(exe, Kind::Files, false, Some(Path::new(s)), false).unwrap();
+            assert_eq!(c.get_args().collect::<Vec<_>>(), [s]);
+            assert!(plan(exe, Kind::Files, true, Some(Path::new(s)), false).is_none());
+        }
+        for s in [r"\\host", r"\\host\share\..\foo", r"\\?\C:\foo", r"\\.\pipe\abc", r"\\host\..", r"\\host\share:stream", r"//host/share"] {
+            assert!(plan(exe, Kind::Files, false, Some(Path::new(s)), false).is_none());
+        }
+    }
     #[test]
     fn fallback_reports_when_both_launches_fail() {
         for (prefer, first, second, want, calls) in

@@ -83,7 +83,6 @@ fn secondary(act: &Act) -> Act {
         Act::Open(What::Settings(page)) | Act::FindSetting(page, _) => Control::Module(*page),
         Act::ClearSettingsSearch => Control::Theme,
         Act::Autostart(_) => Control::Module(Page::General),
-        Act::Associate => Control::Module(Page::Files),
         Act::Open(What::Menu(Menu::Language)) => return Act::Url("ms-settings:regionlanguage".into()),
         Act::Session(Session::Lock) => return Act::Url("ms-settings:lockscreen".into()),
         Act::Url(u) => match u.as_str() {

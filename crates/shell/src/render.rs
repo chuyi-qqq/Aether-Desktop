@@ -801,6 +801,7 @@ mod control_tests {
                 ("网易云", Some(Page::Home)),
                 ("同步歌词", None),
                 ("ArKe", Some(Page::Files)),
+                ("Win+E", Some(Page::Files)),
                 ("pulse", None),
                 ("ARGUS", Some(Page::Tasks)),
                 ("反重力", Some(Page::Connections)),
@@ -825,7 +826,7 @@ mod control_tests {
                 .unwrap();
                 assert_eq!(seen.first().copied(), page, "query {q}");
             }
-            eprintln!("nine offscreen searches {:?}", start.elapsed());
+            eprintln!("ten offscreen searches {:?}", start.elapsed());
             pick(&mut st, "pill-music");
             st.cfg.home.media = true;
             st.timer = None;
@@ -860,6 +861,21 @@ mod control_tests {
             smooth_core::i18n::set_language("zh-cn");
             let gfx = Gfx::new().unwrap();
             gfx.shared.set_locale(smooth_core::i18n::tag());
+            let draw = |x, color| {
+                gfx.offscreen(160, 48, 1., |p| {
+                    p.text("测试 Aa 123", rect(x, 0., 100., 40.), smooth_compose::TextStyle { size: 14., weight: 400, align: smooth_compose::Align::Left, color, wrap: false });
+                    p.icon('\u{E700}', rect(x + 100., 0., 24., 40.), 14., color);
+                })
+                .unwrap()
+            };
+            let original = draw(0., Color::BLACK);
+            assert!(original != draw(0., rgb(0xff3300)));
+            assert!(original != draw(8., Color::BLACK));
+            assert!(original == draw(0., Color::BLACK));
+            gfx.shared.set_locale("en-US");
+            gfx.shared.set_family("");
+            gfx.shared.set_locale(smooth_core::i18n::tag());
+            assert!(original == draw(0., Color::BLACK));
             search_and_media(&gfx);
             constrained_panels(&gfx);
             quick_surfaces(&gfx);

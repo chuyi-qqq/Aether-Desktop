@@ -1,6 +1,11 @@
-# Aether Desktop 0.4.6 修改说明
+# Aether Desktop 0.4.7 修改说明
 
 Aether Desktop contributors 于 2026-12-27 至 2026-12-28 修改 [fursonek / Smooth 0.6.0](https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f)。保留上游许可和原作者信息，详见[来源与致谢](CREDITS.md)。
+
+## 0.4.7 · 2026-12-28
+
+- 移除 Aether 对文件夹、磁盘、此电脑和 Win+E 的接管功能，保留原路径回退。按项诊断旧关联，显示 Arke 注册线索。标准网络共享交给 Windows，管理器命令入口优先读同一数据目录运行实例的即时偏好。
+- 复用 DirectWrite 文本与图标布局，按宽度缓存折行测量，字体与语言变化时失效。收紧即时通信应用全屏截图判断，系统拒绝模拟按键时放行 Win 组合键。
 
 ## 0.4.6 · 2026-12-28
 
@@ -64,6 +69,7 @@ Aether Desktop contributors 于 2026-12-27 至 2026-12-28 修改 [fursonek / Smo
 - `crates/platform/src/tray.rs`
 - `crates/platform/src/util.rs`
 - `crates/platform/src/web.rs`
+- `crates/platform/src/wins.rs`
 - `crates/shell/build.rs`
 - `crates/shell/Cargo.toml`
 - `crates/shell/src/acts.rs`

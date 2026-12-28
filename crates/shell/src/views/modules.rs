@@ -12,7 +12,7 @@ pub(super) fn rows(l: &mut List, p: Page) {
     match p {
         Page::Files => {
             l.section("文件管理器");
-            l.toggle("优先使用 Arke", "关闭或未安装时使用 Windows 资源管理器", m.use_arke, |c| c.managers.use_arke ^= true);
+            l.toggle("优先使用 Arke", "仅影响 Aether 入口，关闭后请求 Windows 资源管理器", m.use_arke, |c| c.managers.use_arke ^= true);
             let ready = i.arke && m.use_arke;
             l.button(
                 if busy {
@@ -33,11 +33,10 @@ pub(super) fn rows(l: &mut List, p: Page) {
                 crate::aether::target(p),
             );
             l.button("Arke 官方发布页", "由 Koimsurai 与贡献者维护", "访问 GitHub", Act::Url("https://github.com/Koimsurai/Arke/releases/latest".into()));
-            l.section("系统入口");
-            l.toggle("接管 Win + E", "仅在桌面运行时生效，游戏中交还系统", m.file_key, |c| c.managers.file_key ^= true);
-            l.switch("接管文件夹、磁盘和此电脑", if busy { "正在检查系统入口…".to_owned() } else { i.folder_label() }.as_str(), i.owns, Act::Associate);
-            l.button("默认打开方式", &i.detail, "重新检查", Act::InspectManagers);
-            l.note("系统关联对当前用户持续生效。移动或删除程序前，请在这里关闭接管。文件选择对话框和系统定位功能保持原样。");
+            l.section("系统入口 · 只读");
+            l.button("文件夹与 Win + E", if busy { "正在检查系统入口…" } else { &i.arke_status }, "重新检查", Act::InspectManagers);
+            l.note(&i.detail);
+            l.note("请在 Arke 中管理文件夹和 Win + E。Aether 只负责启动，不修改接管设置。");
         }
         Page::Tasks => {
             l.section("任务管理器");

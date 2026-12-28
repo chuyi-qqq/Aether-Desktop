@@ -294,7 +294,6 @@ pub enum Act {
     Autostart(bool),
     Manager(crate::manager::Kind),
     Performance(usize),
-    Associate,
     InspectManagers,
     RefreshQuota,
     ColorPicker,

@@ -1,6 +1,6 @@
 # Aether Desktop · 来源与致谢
 
-Aether Desktop 0.4.6 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
+Aether Desktop 0.4.7 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
 
 ## 实际沿用的源码
 
@@ -14,7 +14,7 @@ Aether Desktop 0.4.6 是 Windows 11 桌面项目 [Smooth](https://github.com/fur
 
 ## 兼容的外部软件与协议
 
-- [Koimsurai / Arke](https://github.com/Koimsurai/Arke/tree/v0.15.2) 与 [Ray-lea / Argus](https://github.com/Ray-lea/Argus/tree/v0.9.2) 分别负责独立窗口、用户偏好、升级与许可。Aether 仅通过进程启动参数对接，未打包或链接这两款程序。感谢两组开发者与贡献者。参照 Arke 的[安装登记](https://github.com/Koimsurai/Arke/blob/v0.15.2/installer/arke.iss)和[启动参数](https://github.com/Koimsurai/Arke/blob/v0.15.2/crates/app/src/cli.rs)核对兼容性，未复制其源码。
+- [Koimsurai / Arke](https://github.com/Koimsurai/Arke/tree/v0.15.2) 与 [Ray-lea / Argus](https://github.com/Ray-lea/Argus/tree/v0.9.2) 分别负责独立窗口、用户偏好、升级与许可。Aether 仅通过进程启动参数对接，未打包或链接这两款程序。感谢两组开发者与贡献者。参照 Arke 的[安装登记](https://github.com/Koimsurai/Arke/blob/v0.15.2/installer/arke.iss)和[启动参数](https://github.com/Koimsurai/Arke/blob/v0.15.2/crates/app/src/cli.rs)核对兼容性。只读检测参考了 Arke 的[文件夹关联实现](https://github.com/Koimsurai/Arke/blob/v0.15.2/crates/core/src/folder_handler.rs)，未复制其源码。
 - [AMLL Dev / AMLL WS Connector](https://github.com/amll-dev/AMLL-WS-Connector) 与 [WebSocket 协议 V2](https://github.com/amll-dev/ws-protocol/blob/main/PROTOCOL_V2.md) 提供进度、状态和结构化歌词的互操作参考。旧版接收端已于 0.4.4 移除。感谢 [apoint123 / InfLink-rs](https://github.com/apoint123/inflink-rs) 和 [BetterNCM](https://github.com/std-microblock/BetterNCM) 社区。
 - 感谢 [MyDockFinder 常见问题指南](https://steamcommunity.com/sharedfiles/filedetails/?id=3420462868) 和 [mydockfinder / GitHub 讨论 #882](https://github.com/mydockfinder/mydockfinder-for-Win10-Win11/issues/882) 对桌面歌词联动的说明，以及 [ANYNC / TaskbarLyrics](https://github.com/ANYNC/TaskbarLyrics) 对网易云时间轴限制的记录。仅参考交互与兼容性说明。旧版 Aether 的窗口匹配、隐藏与恢复、歌词画面裁剪及本地估时自行实现，未复制这两个项目的代码。
 - [liburce0412-alt / PrismGlass](https://github.com/liburce0412-alt/prismglass-desktop#dock-歌词效果) 提供歌词胶囊、柔和换行和专辑取色的设计参考。[TixXin / Fuyu](https://github.com/TixXin/Fuyu/blob/main/docs/investigations/features/lyrics-sync.md) 提供网易云时间轴误差的故障分析。[JudeKwong / WinIslands](https://github.com/JudeKwong/WinIslands) 提供收起态歌词呈现参考。未复制这些项目的图像、音乐和歌词。
@@ -31,7 +31,7 @@ Aether Desktop 0.4.6 是 Windows 11 桌面项目 [Smooth](https://github.com/fur
 | [Microsoft / Windows-universal-samples](https://github.com/microsoft/Windows-universal-samples/tree/main/Samples/LinguisticServices) | 系统语言分组服务，另见 [CharacterGroupings](https://learn.microsoft.com/uwp/api/windows.globalization.collation.charactergroupings) |
 | [zhongyang219 / TrafficMonitor](https://github.com/zhongyang219/TrafficMonitor) | 底栏精简指标与独立性能窗口的分工 |
 | [wocwang / cortico-world-netease-companion](https://github.com/wocwang/cortico-world-netease-companion)、[ChissaQAQ / TaskbarLyrics](https://github.com/ChissaQAQ/TaskbarLyrics)、[Tianyu199509 / DeskBox 及问题反馈者](https://github.com/Tianyu199509/DeskBox/issues/353) | 网易云系统媒体会话的兼容性、窗口标题回退和歌词显示方式。本版仅保留媒体识别和播放控制 |
-| [Microsoft / Windows-classic-samples](https://github.com/microsoft/Windows-classic-samples) 和 [notify-rs / notify](https://github.com/notify-rs/notify) | Shell 交互、目录变更通知及合并连续刷新事件的思路 |
+| [Microsoft / Windows-classic-samples](https://github.com/microsoft/Windows-classic-samples) 和 [notify-rs / notify](https://github.com/notify-rs/notify) | [DirectWrite 排版参考](https://github.com/microsoft/Windows-classic-samples/blob/main/Samples/DynamicDPI/cpp/SampleElementTextBlock.cpp)、Shell 交互、目录变更通知及合并连续刷新事件的思路 |
 
 这组项目用于研究交互、布局及系统接口。本版没有打包这些项目的源文件、图标或可执行程序。文件与任务管理改为调用已安装的独立程序。预览中的数据为示例，应用图标通过 Windows 在渲染时提供。相关商标和图标归各自权利人所有。
 

@@ -49,12 +49,19 @@ pub struct Shared {
     /// Figures of equal width, so clocks and percentages do not wobble.
     tabular: IDWriteTypography,
     widths: RefCell<Widths>,
+    layouts: RefCell<Layouts>,
     /// Texts that did not fit where they were drawn, once somebody asked for them.
     cut: RefCell<Option<std::collections::BTreeSet<String>>>,
 }
 
-/// The size of a line of text, by its text, size and weight.
-type Widths = HashMap<(String, u32, u16), (f32, f32)>;
+type Widths = HashMap<(String, u32, u16, Option<u32>), (f32, f32)>;
+type DrawKey = (String, Key, u32, u32);
+const MAX_LAYOUTS: usize = 384;
+#[derive(Default)]
+struct Layouts {
+    entries: HashMap<DrawKey, IDWriteTextLayout>,
+    order: std::collections::VecDeque<DrawKey>,
+}
 
 impl Shared {
     pub(crate) fn new(factory: &ID2D1Factory1) -> Result<Self> {
@@ -68,6 +75,7 @@ impl Shared {
                 tabular,
                 assets: Default::default(),
                 widths: Default::default(),
+                layouts: Default::default(),
                 cut: Default::default(),
                 formats: Default::default(),
                 family: RefCell::new(("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into())),
@@ -86,6 +94,7 @@ impl Shared {
         *self.family.borrow_mut() = if sys { ("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into()) } else { (name.into(), name.into()) };
         self.formats.borrow_mut().clear();
         self.widths.borrow_mut().clear();
+        self.layouts.replace(Layouts::default());
     }
     /// Texts that were drawn since the last call and had to be cut. Nothing is collected before the first one.
     pub fn cut(&self) -> Vec<String> {
@@ -97,6 +106,7 @@ impl Shared {
             *self.locale.borrow_mut() = tag.into();
             self.formats.borrow_mut().clear();
             self.widths.borrow_mut().clear();
+            self.layouts.replace(Layouts::default());
         }
     }
     pub fn has_family(&self, name: &str) -> bool {
@@ -105,6 +115,33 @@ impl Shared {
             let (mut i, mut ok) = (0, BOOL(0));
             self.dwrite.GetSystemFontCollection(&mut c, false).is_ok() && c.is_some_and(|c: IDWriteFontCollection| c.FindFamilyName(&HSTRING::from(name), &mut i, &mut ok).is_ok()) && ok.as_bool()
         }
+    }
+    // Only typography and bounds affect layout. Origin and ink change independently during animation.
+    fn drawn(&self, text: &str, style: Key, a: Rect) -> Result<IDWriteTextLayout> {
+        let key = (text.len() <= 256).then(|| (text.to_owned(), style, a.w.to_bits(), a.h.to_bits()));
+        if let Some(l) = key.as_ref().and_then(|k| self.layouts.borrow().entries.get(k).cloned()) {
+            return Ok(l);
+        }
+        let (size, weight, align, wrap, icon) = style;
+        let f = self.format(f32::from_bits(size), weight, align, wrap, icon)?;
+        let utf: Vec<u16> = text.encode_utf16().collect();
+        let layout = unsafe { self.dwrite.CreateTextLayout(&utf, &f, a.w, a.h)? };
+        if !icon {
+            unsafe {
+                let _ = layout.SetTypography(&self.tabular, DWRITE_TEXT_RANGE { startPosition: 0, length: utf.len() as u32 });
+            }
+        }
+        if let Some(k) = key {
+            let mut cache = self.layouts.borrow_mut();
+            if cache.order.len() >= MAX_LAYOUTS {
+                if let Some(old) = cache.order.pop_front() {
+                    cache.entries.remove(&old);
+                }
+            }
+            cache.order.push_back(k.clone());
+            cache.entries.insert(k, layout.clone());
+        }
+        Ok(layout)
     }
     fn format(&self, size: f32, weight: u16, align: Align, wrap: bool, icon: bool) -> Result<IDWriteTextFormat> {
         let key = ((size * 100.0) as u32, weight, align, wrap, icon);
@@ -146,14 +183,14 @@ impl Shared {
     }
     /// Width and height of one line, or of a wrapped paragraph.
     pub fn measure(&self, text: &str, size: f32, weight: u16, wrap: Option<f32>) -> (f32, f32) {
-        let key = (text.to_string(), (size * 100.0) as u32, weight);
-        if let Some(m) = self.widths.borrow().get(&key).filter(|_| wrap.is_none()) {
+        let key = (text.to_string(), size.to_bits(), weight, wrap.map(f32::to_bits));
+        if let Some(m) = self.widths.borrow().get(&key) {
             return *m;
         }
         let mut m = DWRITE_TEXT_METRICS::default();
         let Ok(()) = self.layout(text, size, weight, wrap).and_then(|l| unsafe { l.GetMetrics(&mut m) }) else { return (0.0, 0.0) };
         let out = (m.widthIncludingTrailingWhitespace, m.height);
-        if wrap.is_none() {
+        if text.len() <= 256 {
             let mut w = self.widths.borrow_mut();
             if w.len() > 2000 {
                 w.clear();
@@ -369,11 +406,7 @@ impl<'a> Painter<'a> {
         }
         let Some(b) = self.brush(t.color) else { return };
         unsafe {
-            let sh = &self.gfx.shared;
-            let Ok(f) = sh.format(t.size, t.weight, t.align, t.wrap, false) else { return };
-            let utf: Vec<u16> = s.encode_utf16().collect();
-            let Ok(l) = sh.dwrite.CreateTextLayout(&utf, &f, a.w, a.h) else { return };
-            let _ = l.SetTypography(&sh.tabular, DWRITE_TEXT_RANGE { startPosition: 0, length: utf.len() as u32 });
+            let Ok(l) = self.gfx.shared.drawn(s, (t.size.to_bits(), t.weight, t.align, t.wrap, false), a) else { return };
             self.dc.DrawTextLayout(v2(a.x, a.y), &l, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     }
@@ -391,10 +424,9 @@ impl<'a> Painter<'a> {
         }
         let Some(b) = self.brush(col) else { return };
         unsafe {
-            let Ok(f) = self.gfx.shared.format(size, 400, Align::Center, false, true) else { return };
-            let mut buf = [0u16; 2];
             let grow = a.inset(-size, -size);
-            self.dc.DrawText(glyph.encode_utf16(&mut buf), &f, &r(grow), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+            let Ok(l) = self.gfx.shared.drawn(glyph.encode_utf8(&mut [0; 4]), (size.to_bits(), 400, Align::Center, false, true), grow) else { return };
+            self.dc.DrawTextLayout(v2(grow.x, grow.y), &l, &b, D2D1_DRAW_TEXT_OPTIONS_NONE);
         }
     }
     fn upload(&self, b: &Bitmap) -> Option<ID2D1Bitmap1> {

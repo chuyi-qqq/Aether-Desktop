@@ -312,6 +312,25 @@ pub fn register() -> Result<()> {
 }
 
 /// Instances with different data are different programs.
+const PROVIDERS: PCWSTR = w!("Aether.Providers.v1");
+pub fn publish_providers(h: isize, m: &smooth_core::config::Managers) {
+    let flags = 4 | usize::from(m.use_arke) | (usize::from(m.use_argus) << 1);
+    unsafe {
+        if SetPropW(hwnd(h), PROVIDERS, Some(HANDLE(flags as *mut _))).is_err() {
+            let _ = RemovePropW(hwnd(h), PROVIDERS);
+        }
+    }
+}
+pub fn clear_providers(h: isize) {
+    unsafe {
+        let _ = RemovePropW(hwnd(h), PROVIDERS);
+    }
+}
+pub fn providers() -> Option<(bool, bool)> {
+    let flags = unsafe { GetPropW(FindWindowW(HOST, &home()).ok()?, PROVIDERS).0 as usize };
+    (4..=7).contains(&flags).then_some((flags & 1 != 0, flags & 2 != 0))
+}
+
 fn home() -> HSTRING {
     smooth_platform::util::data_dir().as_os_str().into()
 }

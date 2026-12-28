@@ -292,8 +292,7 @@ impl App {
             }
             Act::Manager(kind) => self.open_manager(kind),
             Act::Performance(i) => self.open_manager_at(crate::manager::Kind::Tasks, Some(i)),
-            Act::InspectManagers => self.check_managers(false),
-            Act::Associate => self.check_managers(true),
+            Act::InspectManagers => self.check_managers(),
             Act::RefreshQuota => self.request_quota(true),
             Act::NoteOpen(id) => {
                 let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
@@ -533,7 +532,7 @@ impl App {
         wins::activate(w);
     }
     fn launch(&mut self, id: String, admin: bool) {
-        if !admin && self.st.cfg.managers.file_key && id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER) {
+        if !admin && self.st.cfg.managers.use_arke && id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER) {
             return self.open_manager(crate::manager::Kind::Files);
         }
         self.expect();

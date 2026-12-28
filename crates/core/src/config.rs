@@ -153,13 +153,12 @@ pub struct Managers {
     #[serde(alias = "use_pulse")]
     pub use_arke: bool,
     pub use_argus: bool,
-    pub file_key: bool,
     pub task_key: bool,
     pub interval: u8,
 }
 impl Default for Managers {
     fn default() -> Self {
-        Self { use_arke: true, use_argus: true, file_key: false, task_key: false, interval: 1 }
+        Self { use_arke: true, use_argus: true, task_key: false, interval: 1 }
     }
 }
 
@@ -589,9 +588,9 @@ mod tests {
             let old = format!("[managers]\nuse_pulse={on}\nuse_argus=false\nfile_key=true");
             let c: Config = toml::from_str(&old).unwrap();
             assert_eq!(c.managers.use_arke, on);
-            assert!(c.managers.file_key && !c.managers.use_argus);
+            assert!(!c.managers.use_argus);
             let saved = toml::to_string_pretty(&c).unwrap();
-            assert!(saved.contains("use_arke") && !saved.contains("use_pulse"));
+            assert!(saved.contains("use_arke") && !saved.contains("use_pulse") && !saved.contains("file_key"));
             assert_eq!(toml::from_str::<Config>(&saved).unwrap(), c);
             assert_eq!(Config::parse(&old).managers, c.managers);
         }
@@ -599,7 +598,7 @@ mod tests {
     #[test]
     fn upgrades_keep_user_bindings_and_do_not_start_a_listener() {
         let c = Config::parse("[managers]\nfile_key=true\ntask_key=true\ninterval=5\ngrid=true\ntree=true\n[home]\nlyrics=true\n[bar]\ntray_pins=['app:qq:1','b','c']");
-        assert!(c.managers.file_key && c.managers.task_key && c.managers.use_arke && c.managers.use_argus);
+        assert!(c.managers.task_key && c.managers.use_arke && c.managers.use_argus);
         assert_eq!(c.managers.interval, 5);
         assert!(c.home.media);
         assert_eq!(c.bar.tray_pins, ["app:qq:1", "b", "c"]);

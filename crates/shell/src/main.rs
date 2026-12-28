@@ -42,7 +42,6 @@ const HELP: &str = "Aether [option]
   --tasks       open the task manager
   --performance  open the performance view when supported
   --folder-status show current folder and Task Manager associations
-  --take-folders register this copy as the per-user folder handler
   --restore-folders restore folder associations owned by this copy
   --quit        end the running copy
   --restore     bring the Windows taskbar back
@@ -85,19 +84,8 @@ fn main() {
         }
         "--folder-status" => {
             let state = association::read();
-            println!("{}\n{}", state.detail, state.task);
-            if !state.owns {
-                std::process::exit(if state.can_enable { 2 } else { 3 })
-            }
-        }
-        "--take-folders" => {
-            let before = association::read();
-            if !before.can_enable || before.owns || gaming::busy_at_launch() || std::env::var_os("AETHER_TEST").is_some() {
-                std::process::exit(3)
-            }
-            if !association::change(&before).owns {
-                std::process::exit(1)
-            }
+            println!("{}\n{}\n{}", state.arke_status, state.detail, state.task);
+            std::process::exit(state.exit_code());
         }
         "--restore-folders" => {
             if !association::restore() {

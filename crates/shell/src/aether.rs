@@ -26,7 +26,7 @@ pub fn section(p: Page) -> &'static str {
         Page::Desktop => "布局",
         Page::Look => "颜色与动效",
         Page::Bar => "底栏与托盘",
-        Page::Files => "接管与启动",
+        Page::Files => "启动与系统入口",
         Page::Tasks => "接管与启动",
         Page::Performance => "底栏监控",
         Page::Ai => "用量总览",

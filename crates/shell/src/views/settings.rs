@@ -174,7 +174,7 @@ impl Index {
             "显示工具区" => "文件管理 任务管理 AI 额度 图标 固定",
             "布局预设" => "极简 晨光 双栏 专注 恢复预设",
             "底栏尺寸" => "dock 大小 图标 缩放",
-            "优先使用 Arke" => "资源管理器 文件夹",
+            "优先使用 Arke" => "资源管理器 文件夹 文件管理 Win+E 系统入口",
             "优先使用 Argus" => "任务管理器 taskmgr 进程",
             "底栏性能监控" => "cpu gpu 内存 磁盘 网络",
             _ => "",
@@ -405,7 +405,7 @@ fn thumbnail(ui: &mut Ui, r: Rect, i: usize) {
 fn desktop(l: &mut List) {
     let cfg = &l.ui.st.cfg;
     let current = cfg.bar.desktop;
-    l.note("正常模式可隐藏 Windows 任务栏。按 Ctrl+F 搜索设置，左下角「退出并恢复」可找回系统任务栏。文件夹关联需在文件管理中单独关闭。");
+    l.note("正常模式可隐藏 Windows 任务栏。按 Ctrl+F 搜索设置，左下角「退出并恢复」可找回系统任务栏。文件夹与 Win+E 请在 Arke 管理。旧关联请用原版 Aether 恢复。");
     l.section("布局预设");
     let area = l.a.cut_top(146.0);
     if !l.dry {

@@ -1,4 +1,4 @@
-//! Per-user folder verbs. Read on demand. Never edit another manager's command or taskmgr.
+//! Read-only diagnostics. Only explicit rollback and uninstall may retire matching legacy verbs.
 use windows::core::{HSTRING, PCWSTR};
 use windows::Win32::{
     Foundation::*,
@@ -11,62 +11,79 @@ const ROOT: &str = r"Software\Classes";
 const ITEMS: [&str; 3] = ["Directory", "Drive", r"CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}"];
 const VERB: &str = "AetherDesktop.Files";
 const TASK: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\taskmgr.exe";
-const CONFLICT: &str = "已有其他文件管理器，请先在原软件中恢复 Windows";
 const MISMATCH: &str = "关联由其他程序或另一版本管理，已保留原设置";
 type R<T> = Result<T, &'static str>;
 #[derive(Clone, Debug)]
 pub struct Status {
     pub arke: bool,
     pub argus: bool,
-    pub owns: bool,
+    pub arke_status: String,
     pub detail: String,
     pub task: String,
-    pub can_enable: bool,
+    code: i32,
 }
 impl Default for Status {
     fn default() -> Self {
-        Self { arke: false, argus: false, owns: false, detail: "Windows 资源管理器".into(), task: "保留 Windows 原生入口".into(), can_enable: true }
+        Self { arke: false, argus: false, arke_status: "等待检查".into(), detail: "正在检查旧版入口…".into(), task: "保留 Windows 原生入口".into(), code: 3 }
     }
 }
 impl Status {
-    pub fn folder_label(&self) -> String {
-        if self.owns {
-            "当前用户 · 关闭时恢复接管前的打开方式"
-        } else if self.can_enable {
-            "按上方选择打开本地目录，仅影响当前账户"
-        } else {
-            "检测到已有设置，不会覆盖其他程序"
-        }
-        .into()
+    pub fn exit_code(&self) -> i32 {
+        self.code
     }
 }
 #[derive(Debug, PartialEq, Clone)]
 enum Owner {
-    Free(Option<String>),
+    Clear,
     Here(String),
     Detached,
     Legacy,
-    Busy(&'static str),
+    Broken,
 }
-fn classify(default: Option<String>, other: Option<String>, verb: Option<String>, cmd: Option<String>, prior: Option<String>, wanted: &str) -> Owner {
-    if verb.as_deref() == Some("在 Aether 文件中打开") && matches!(prior.as_deref(), Some("absent" | "empty" | "open" | "none")) {
-        if cmd.as_deref() == Some(wanted) {
-            return if default.as_deref() == Some(VERB) { Owner::Here(prior.unwrap()) } else { Owner::Detached };
+fn classify(default: Option<&str>, verb: Option<&str>, cmd: Option<&str>, prior: Option<&str>, wanted: &str) -> Owner {
+    let active = default.is_some_and(|v| v.eq_ignore_ascii_case(VERB));
+    if verb.is_none() && cmd.is_none() && prior.is_none() && !active {
+        return Owner::Clear;
+    }
+    match (verb, cmd, prior) {
+        (Some("在 Aether 文件中打开"), Some(c), Some(p @ ("absent" | "empty" | "open" | "none"))) if !c.is_empty() => {
+            if c != wanted {
+                Owner::Legacy
+            } else if active {
+                Owner::Here(p.to_owned())
+            } else {
+                Owner::Detached
+            }
         }
-        if cmd.is_some() {
-            return Owner::Legacy;
+        _ => Owner::Broken,
+    }
+}
+const WIN_E: &str = r"CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow\command";
+const ARKE_CLASS: &str = "{8F3B6C21-4E7A-4D2B-9C5E-A1D04F7E3340}";
+fn arke_verb(command: Option<&str>, delegate: Option<&str>) -> bool {
+    if let Some(v) = delegate.filter(|v| !v.is_empty()) {
+        return v.eq_ignore_ascii_case(ARKE_CLASS);
+    }
+    let Some(c) = command.map(str::trim) else { return false };
+    let exe = if let Some(q) = c.strip_prefix('"') { q.split_once('"').map_or("", |v| v.0) } else { c.split_whitespace().next().unwrap_or_default() };
+    std::path::Path::new(exe).file_name().is_some_and(|f| f.eq_ignore_ascii_case("arke.exe"))
+}
+fn arke_summary(folders: [R<bool>; 3], win: R<bool>) -> String {
+    let name = if folders.iter().any(Result::is_err) {
+        "未知"
+    } else {
+        match folders.iter().filter(|v| **v == Ok(true)).count() {
+            0 => "未检测到",
+            3 => "已注册",
+            _ => "部分注册",
         }
-    }
-    if verb.is_some() || cmd.is_some() || prior.is_some() {
-        return Owner::Busy(MISMATCH);
-    }
-    if let Some(v) = other {
-        return Owner::Busy(if v.to_ascii_lowercase().contains("arke.exe") { "当前由 Arke 管理，请先在 Arke 中关闭接管" } else { CONFLICT });
-    }
-    match default.as_deref() {
-        None | Some("" | "open" | "none") => Owner::Free(default),
-        _ => Owner::Busy(CONFLICT),
-    }
+    };
+    let key = match win {
+        Ok(true) => "已注册",
+        Ok(false) => "未检测到",
+        Err(_) => "未知",
+    };
+    format!("Arke 注册 · 文件夹 {name}  /  Win+E {key}")
 }
 
 struct Key(HKEY);
@@ -181,25 +198,28 @@ fn examine(k: &Keys, base: &str, cmd: &str) -> R<Owner> {
     let hk = HKEY_CURRENT_USER;
     let verb = format!(r"{base}\{VERB}");
     let default = k.get(hk, base, "")?;
-    let other = k.get(hk, &format!(r"{base}\open\command"), "")?;
-    let owner = classify(default, other, k.get(hk, &verb, "")?, k.get(hk, &format!(r"{verb}\command"), "")?, k.get(hk, &verb, "Previous")?, cmd);
-    if matches!(owner, Owner::Free(_)) && (k.open(hk, &verb)?.is_some() || k.open(hk, &format!(r"{base}\open\command"))?.is_some()) {
-        return Ok(Owner::Busy(CONFLICT));
+    let label = k.get(hk, &verb, "")?;
+    let run = format!(r"{verb}\command");
+    let command = k.get(hk, &run, "")?;
+    let prior = k.get(hk, &verb, "Previous")?;
+    let owner = classify(default.as_deref(), label.as_deref(), command.as_deref(), prior.as_deref(), cmd);
+    if owner == Owner::Clear && k.open(hk, &verb)?.is_some() {
+        return Ok(Owner::Broken);
     }
     Ok(owner)
 }
-fn inspect(k: &Keys, root: &str, exe: &str) -> R<Vec<(String, String, Owner)>> {
+fn inspect(k: &Keys, root: &str, exe: &str) -> R<Vec<(String, Owner)>> {
     ITEMS
         .iter()
         .enumerate()
         .map(|(i, id)| {
             let base = format!(r"{root}\{id}\shell");
-            let cmd = command(exe, i == 2);
-            let state = examine(k, &base, &cmd)?;
-            Ok((base, cmd, state))
+            let state = examine(k, &base, &command(exe, i == 2))?;
+            Ok((base, state))
         })
         .collect()
 }
+
 fn exe() -> R<String> {
     std::env::current_exe().ok().and_then(|p| p.into_os_string().into_string().ok()).filter(|s| !s.contains(['%', '"']) && s.len() < 4000).ok_or("请在普通本地路径中运行 Aether")
 }
@@ -211,59 +231,59 @@ pub fn read() -> Status {
         _ => "系统入口已有配置，Aether 将保留它".into(),
     };
     let mut st = Status { task, arke: crate::manager::installed(crate::manager::Kind::Files).is_some(), argus: crate::manager::installed(crate::manager::Kind::Tasks).is_some(), ..Default::default() };
-    match exe().and_then(|p| inspect(&k, ROOT, &p)) {
-        Err(s) => {
-            st.detail = s.into();
-            st.can_enable = false;
-        }
-        Ok(rows) => {
-            let n = rows.iter().filter(|r| matches!(r.2, Owner::Here(_))).count();
-            let detached = rows.iter().any(|r| r.2 == Owner::Detached);
-            let legacy = rows.iter().any(|r| r.2 == Owner::Legacy);
-            st.owns = n > 0 || detached;
-            st.can_enable = rows.iter().all(|r| matches!(r.2, Owner::Free(_)));
-            st.detail = if n == 3 {
-                "Aether 转交 · 三个入口均已接管"
-            } else if detached {
-                "有当前副本的残留项，关闭只清理本副本，保留其他默认入口"
-            } else if legacy && n == 0 {
-                "存在其他版本的关联，请在原路径运行旧版并恢复关联"
-            } else if n > 0 {
-                "部分关联已变化，关闭只会还原本程序的入口"
-            } else {
-                rows.iter().find_map(|r| if let Owner::Busy(s) = r.2 { Some(s) } else { None }).unwrap_or("可接管 · 未检测到其他管理器")
-            }
-            .into();
-        }
+    let probe = |suffix: &str| -> R<bool> {
+        let path = format!(r"{ROOT}\{suffix}");
+        Ok(arke_verb(k.get(HKEY_CURRENT_USER, &path, "")?.as_deref(), k.get(HKEY_CURRENT_USER, &path, "DelegateExecute")?.as_deref()))
+    };
+    let folder = ["open", "explore", "opennewwindow"].map(|v| probe(&format!(r"Folder\shell\{v}\command")));
+    let win = probe(WIN_E);
+    st.arke_status = arke_summary(folder, win);
+    let path = exe();
+    let owners = std::array::from_fn(|i| path.as_ref().ok().and_then(|p| examine(&k, &format!(r"{ROOT}\{}\shell", ITEMS[i]), &command(p, i == 2)).ok()));
+    (st.detail, st.code) = legacy_summary(owners);
+    if folder.iter().any(Result::is_err) || win.is_err() {
+        st.code = 3;
     }
     st
 }
-fn transfer(k: &Keys, root: &str, path: &str, on: bool) -> R<()> {
-    let rows = inspect(k, root, path)?;
-    if on && rows.iter().any(|r| !matches!(r.2, Owner::Free(_))) {
-        return Err(CONFLICT);
+fn legacy_summary(owners: [Option<Owner>; 3]) -> (String, i32) {
+    let mut messages = Vec::new();
+    let mut code = 0;
+    for (label, owner) in ["目录", "磁盘", "此电脑"].into_iter().zip(owners) {
+        let msg = match owner {
+            Some(Owner::Clear) => continue,
+            Some(Owner::Here(_)) => "本路径旧关联",
+            Some(Owner::Detached) => "非默认残留",
+            Some(Owner::Legacy) => "其他路径旧关联",
+            Some(Owner::Broken) => {
+                code = 3;
+                "关联不完整"
+            }
+            None => {
+                code = 3;
+                "状态未知"
+            }
+        };
+        messages.push(format!("{label} · {msg}"));
+        if code == 0 {
+            code = 2;
+        }
     }
-    for (base, cmd, owner) in rows {
+    if messages.is_empty() {
+        return ("未发现 Aether 旧版关联。".into(), 0);
+    }
+    (format!("{}。请在原路径核对并恢复旧版关联。", messages.join("，")), code)
+}
+fn release(k: &Keys, root: &str, path: &str) -> R<()> {
+    let rows = inspect(k, root, path)?;
+    if rows.iter().any(|(_, o)| *o == Owner::Broken) {
+        return Err(MISMATCH);
+    }
+    for (base, owner) in rows {
         let verb = format!(r"{base}\{VERB}");
         let run = format!(r"{verb}\command");
         match owner {
-            Owner::Free(default) if on => {
-                let prior = match default.as_deref() {
-                    None => "absent",
-                    Some("") => "empty",
-                    Some("open") => "open",
-                    Some("none") => "none",
-                    _ => return Err(CONFLICT),
-                };
-                k.set(&verb, "Previous", Some(prior))?;
-                k.set(&verb, "", Some("在 Aether 文件中打开"))?;
-                k.set(&run, "", Some(&cmd))?;
-                k.set(&base, "", Some(VERB))?;
-                if !matches!(examine(k, &base, &cmd)?, Owner::Here(_)) {
-                    return Err(FAIL);
-                }
-            }
-            Owner::Here(_) | Owner::Detached if !on => {
+            Owner::Here(_) | Owner::Detached => {
                 if let Owner::Here(prior) = owner {
                     k.set(
                         &base,
@@ -288,11 +308,11 @@ fn transfer(k: &Keys, root: &str, path: &str, on: bool) -> R<()> {
     }
     Ok(())
 }
-fn apply(on: bool) -> R<()> {
+fn apply() -> R<()> {
     let path = exe()?;
     let k = Keys::begin()?;
     let t = k.tx.as_ref().ok_or(FAIL)?.0;
-    if let Err(e) = transfer(&k, ROOT, &path, on) {
+    if let Err(e) = release(&k, ROOT, &path) {
         unsafe {
             let _ = RollbackTransaction(t);
         }
@@ -304,29 +324,21 @@ fn apply(on: bool) -> R<()> {
     }
     Ok(())
 }
-pub fn change(before: &Status) -> Status {
-    let now = read();
-    if before.owns != now.owns || (!now.owns && !now.can_enable) {
-        return now;
-    }
-    let done = apply(!now.owns);
-    let mut after = read();
-    if let Err(e) = done {
-        after.detail = e.into()
-    }
-    after
-}
 fn restore_checked(strict: bool) -> R<()> {
     let check = || inspect(&Keys { tx: None }, ROOT, &exe()?);
-    if check()?.iter().any(|r| matches!(r.2, Owner::Here(_) | Owner::Detached)) {
-        apply(false)?;
+    let rows = check()?;
+    if rows.iter().any(|(_, o)| *o == Owner::Broken || (strict && *o == Owner::Legacy)) {
+        return Err(MISMATCH);
     }
-    for (_, _, owner) in check()? {
-        match owner {
-            Owner::Here(_) | Owner::Detached | Owner::Busy(MISMATCH) => return Err(MISMATCH),
-            Owner::Legacy if strict => return Err(MISMATCH),
-            _ => {}
-        }
+    if rows.iter().any(|(_, o)| matches!(o, Owner::Here(_) | Owner::Detached)) {
+        apply()?;
+    }
+    if check()?.iter().any(|(_, o)| match o {
+        Owner::Clear => false,
+        Owner::Legacy => strict,
+        _ => true,
+    }) {
+        return Err(MISMATCH);
     }
     Ok(())
 }
@@ -341,38 +353,27 @@ pub fn restore() -> bool {
 mod tests {
     use super::*;
     #[test]
-    fn protect_existing_and_changed_defaults() {
-        let own = |cmd: &str| classify(Some(VERB.into()), None, Some("在 Aether 文件中打开".into()), Some(cmd.into()), Some("open".into()), "mine");
-        assert!(matches!(own("mine"), Owner::Here(_)));
-        assert_eq!(own("other"), Owner::Legacy);
-        for other in [Some("Arke.exe".to_owned()), None] {
-            let detached = |cmd: &str| classify(Some("open".into()), other.clone(), Some("在 Aether 文件中打开".into()), Some(cmd.into()), Some("absent".into()), "mine");
-            assert_eq!(detached("mine"), Owner::Detached);
-            assert_eq!(detached("other"), Owner::Legacy);
-        }
-        assert!(matches!(classify(None, Some("Arke.exe".into()), None, None, None, "mine"), Owner::Busy(_)));
-        assert!(matches!(classify(Some("other".into()), None, None, None, None, "mine"), Owner::Busy(_)));
-        assert_eq!(command("E:\\My App\\Aether.exe", false), r#""E:\My App\Aether.exe" --folder "%1\.""#);
+    fn residuals_never_report_all_clear() {
+        let check = |d, c| classify(d, Some("在 Aether 文件中打开"), Some(c), Some("open"), "mine");
+        assert_eq!(check(Some(VERB), "mine"), Owner::Here("open".into()));
+        assert_eq!(check(Some("open"), "mine"), Owner::Detached);
+        assert_eq!(check(Some(VERB), "elsewhere"), Owner::Legacy);
+        assert_eq!(classify(Some(VERB), None, None, None, "mine"), Owner::Broken);
+        assert_eq!(classify(Some("Arke"), None, None, None, "mine"), Owner::Clear);
+        assert_eq!(legacy_summary(std::array::from_fn(|_| Some(Owner::Clear))).1, 0);
+        let (text, code) = legacy_summary([Some(Owner::Legacy), Some(Owner::Clear), Some(Owner::Detached)]);
+        assert!(text.contains("目录") && text.contains("此电脑") && !text.contains("磁盘"));
+        assert_eq!(code, 2);
+        assert_eq!(legacy_summary([None, Some(Owner::Here("open".into())), Some(Owner::Clear)]).1, 3);
     }
     #[test]
-    #[ignore = "uses an uncommitted sandbox transaction outside Classes"]
-    fn transaction_roundtrip() {
-        let k = Keys::begin().unwrap();
-        let tx = k.tx.as_ref().unwrap().0;
-        let root = format!(r"Software\Aether-Transient-Test-{}-{}", std::process::id(), smooth_platform::util::now());
-        let path = r"D:\Sample Files\Demo.exe";
-        assert!(k.open(HKEY_CURRENT_USER, &root).unwrap().is_none());
-        let base = format!(r"{root}\Directory\shell");
-        k.set(&base, "", Some("open")).unwrap();
-        transfer(&k, &root, path, true).unwrap();
-        assert!(inspect(&k, &root, path).unwrap().iter().all(|r| matches!(r.2, Owner::Here(_))));
-        assert!(transfer(&k, &root, path, true).is_err());
-        transfer(&k, &root, path, false).unwrap();
-        assert_eq!(k.get(HKEY_CURRENT_USER, &base, "").unwrap().as_deref(), Some("open"));
-        assert!(inspect(&k, &root, path).unwrap().iter().all(|r| matches!(r.2, Owner::Free(_))));
-        unsafe {
-            RollbackTransaction(tx).unwrap();
-        }
-        assert!(Keys { tx: None }.open(HKEY_CURRENT_USER, &root).unwrap().is_none());
+    fn observes_arke_verbs_without_claiming_system_ownership() {
+        assert!(arke_verb(Some(r#""C:\Tool Box\ArKe.exe" "%1""#), Some("")));
+        assert!(arke_verb(None, Some(ARKE_CLASS)));
+        assert!(!arke_verb(Some("C:\\OtherArke.exe"), None));
+        assert!(!arke_verb(Some("arke.exe"), Some("foreign")));
+        let s = arke_summary([Ok(true), Ok(false), Ok(true)], Ok(false));
+        assert!(s.contains("部分注册") && s.contains("Win+E 未检测到"));
+        assert!(arke_summary([Err(FAIL); 3], Ok(true)).contains("未知"));
     }
 }

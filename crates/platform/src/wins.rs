@@ -1,3 +1,4 @@
+// Modified by Aether Desktop contributors on 2026-12-28, based on Smooth 0.6.0.
 //! Open windows: which there are, whose they are, and what can be done with them.
 use crate::image::{self, Pixels};
 use crate::util::{file_stem, hwnd, id, process_path, reg_keys, reg_text, text};
@@ -394,6 +395,11 @@ fn is_fullscreen_window(class: &str, style: WINDOW_STYLE, zoomed: bool, r: RECT,
         return false;
     }
     r.left <= q.left && r.top <= q.top && r.right >= q.right && r.bottom >= q.bottom
+}
+
+pub fn selection_style(h: isize) -> bool {
+    let ex = WINDOW_EX_STYLE(unsafe { GetWindowLongW(hwnd(h), GWL_EXSTYLE) } as u32);
+    ex.0 & (WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED).0 != 0
 }
 
 /// The monitor a window covers completely, taskbar area included.

@@ -277,6 +277,7 @@ impl App {
         let look = util::system_look();
         win::register()?;
         let host = win::host()?;
+        win::publish_providers(host, &cfg.managers);
         let (link, rx) = Link::new(host);
         let gfx = Gfx::new()?;
         gfx.shared.set_family(&cfg.look.font);
@@ -1434,7 +1435,6 @@ impl App {
         let g = &self.st.cfg.general;
         let on = !self.run.trial && !self.game && !self.run.hands_off;
         let m = &self.st.cfg.managers;
-        keys::FILES.store(on && m.file_key, Relaxed);
         keys::TASKS.store(on && m.task_key, Relaxed);
         let win_only = false;
         keys::WIN_ONLY.store(win_only, Relaxed);
@@ -1446,7 +1446,7 @@ impl App {
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);
         keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
-        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || m.file_key || m.task_key) {
+        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || m.task_key) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -1582,7 +1582,7 @@ impl App {
         let mut covered: Vec<isize> = vec![];
         self.reached.clear();
         for s in &self.screens {
-            let reaches = |w: &wins::Win| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st)) && !(crate::gaming::capture_program(&w.exe) && wins::fullscreen(w.hwnd).is_some());
+            let reaches = |w: &wins::Win| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st)) && !crate::gaming::selection_window(w.hwnd, &w.exe);
             if self.st.cfg.bar.hide == Hide::Covered && self.st.wins.iter().any(reaches) {
                 self.reached.push(s.m.id);
             }
@@ -1901,16 +1901,15 @@ impl App {
         self.soft = true;
         self.dirty |= topic::VIEW;
     }
-    pub fn check_managers(&mut self, change: bool) {
-        if self.st.checking_managers || self.run.hands_off || (change && (self.run.trial || self.game)) {
+    pub fn check_managers(&mut self) {
+        if self.st.checking_managers || self.run.hands_off {
             return;
         }
         self.st.checking_managers = true;
         self.dirty |= topic::VIEW;
-        let before = self.st.integration.clone();
         let link = self.link.clone();
         util::thread("managers", move || {
-            let status = if change { crate::association::change(&before) } else { crate::association::read() };
+            let status = crate::association::read();
             link.send(Msg::Managers(status));
         });
     }
@@ -1960,7 +1959,7 @@ impl App {
                 self.st.drafts.remove(&Field::SettingsSearch);
                 self.st.setting_target = None;
                 if matches!(page, Page::Files | Page::Tasks | Page::Performance) {
-                    self.check_managers(false);
+                    self.check_managers();
                 }
                 if *page == Page::Ai {
                     self.request_quota(false);
@@ -2293,8 +2292,11 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide, c.managers.file_key, c.managers.task_key)
+            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide, c.managers.task_key)
         };
+        if was.managers != now.managers {
+            win::publish_providers(self.host, &now.managers);
+        }
         if was.games != now.games {
             self.look_around();
         }
@@ -2429,6 +2431,7 @@ impl App {
     fn leave(&mut self) -> Result<()> {
         self.screen_time();
         let saved = self.save();
+        win::clear_providers(self.host);
         audio::stop_listening();
         keys::stop();
         tray::stop();

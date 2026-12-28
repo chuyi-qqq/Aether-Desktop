@@ -132,7 +132,7 @@ fn confirm_uninstall(confirmed: bool, restore: impl FnOnce() -> bool) -> windows
         return Ok(false);
     }
     if !restore() {
-        return Err(wrong("文件关联尚未恢复。请在文件管理页检查当前接管状态。"));
+        return Err(wrong("文件关联尚未恢复。请在文件管理页检查旧版关联。"));
     }
     Ok(true)
 }
@@ -163,7 +163,7 @@ pub fn uninstall() -> Done {
         return Err(wrong("此副本不是已注册的安装版。便携版请先恢复关联并退出，再自行管理目录。"));
     }
     let ask = |text: &str, kind| unsafe { MessageBoxW(None, &HSTRING::from(text), &HSTRING::from(APP), kind | MB_SETFOREGROUND) };
-    if !confirm_uninstall(ask("卸载 Aether Desktop 并恢复此副本接管的文件关联？", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES, crate::association::restore_owned)? {
+    if !confirm_uninstall(ask("卸载 Aether Desktop 并清理本路径的旧版文件关联？", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES, crate::association::restore_owned)? {
         return Ok(());
     }
     if let Some(pid) = call(Call::Quit) {

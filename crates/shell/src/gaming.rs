@@ -20,38 +20,31 @@ pub fn matches(cfg: &Games, exe: &str) -> bool {
         })
 }
 
-/// A screen selection surface belongs to the current desktop. Preserve its visibility.
-pub fn capture_program(exe: &str) -> bool {
-    smooth_core::stash::is_shot(exe, None)
-        || matches!(
-            name(exe).to_ascii_lowercase().as_str(),
-            "wechat.exe"
-                | "weixin.exe"
-                | "wechatappex.exe"
-                | "weixinappex.exe"
-                | "wechatplayer.exe"
-                | "qq.exe"
-                | "qqkit.exe"
-                | "qqnt.exe"
-                | "qqscreenshot.exe"
-                | "qqcapture.exe"
-                | "tim.exe"
-                | "screenshot.exe"
-                | "weixincapture.exe"
-                | "qqscreenshots.exe"
-                | "txscreenshot.exe"
-                | "wxscreenshot.exe"
-                | "wxscreencapture.exe"
-                | "wxsnapshot.exe"
-                | "weixinscreenshot.exe"
-        )
+fn capture_program(exe: &str, overlay: impl FnOnce() -> bool) -> bool {
+    match name(exe).to_ascii_lowercase().as_str() {
+        "wechat.exe" | "weixin.exe" | "wechatappex.exe" | "weixinappex.exe" | "wechatplayer.exe" | "qq.exe" | "qqkit.exe" | "qqnt.exe" | "tim.exe" => overlay(),
+        "qqscreenshot.exe"
+        | "qqcapture.exe"
+        | "screenshot.exe"
+        | "weixincapture.exe"
+        | "qqscreenshots.exe"
+        | "txscreenshot.exe"
+        | "wxscreenshot.exe"
+        | "wxscreencapture.exe"
+        | "wxsnapshot.exe"
+        | "weixinscreenshot.exe" => true,
+        _ => smooth_core::stash::is_shot(exe, None),
+    }
+}
+pub fn selection_window(front: isize, exe: &str) -> bool {
+    capture_program(exe, || wins::selection_style(front)) && wins::fullscreen(front).is_some()
 }
 pub fn selecting(front: isize) -> bool {
-    wins::fullscreen(front).is_some() && util::process_path(wins::pid(util::hwnd(front))).is_some_and(|path| capture_program(&path))
+    wins::fullscreen(front).is_some() && util::process_path(wins::pid(util::hwnd(front))).is_some_and(|path| capture_program(&path, || wins::selection_style(front)))
 }
 
 fn protected(cfg: &Games, exe: &str, fullscreen: bool, d3d: bool, listed: impl FnOnce() -> bool) -> bool {
-    cfg.step_aside && (matches(cfg, exe) || (!capture_program(exe) && (d3d || (fullscreen && (cfg.all_fullscreen || exe.to_ascii_lowercase().contains("\\steamapps\\common\\") || listed())))))
+    cfg.step_aside && (matches(cfg, exe) || d3d || (fullscreen && (cfg.all_fullscreen || exe.to_ascii_lowercase().contains("\\steamapps\\common\\") || listed())))
 }
 
 pub fn foreground(cfg: &Games, front: isize, windows: &[wins::Win]) -> bool {
@@ -65,6 +58,9 @@ pub fn foreground(cfg: &Games, front: isize, windows: &[wins::Win]) -> bool {
     let current = windows.iter().find(|w| w.hwnd == front && w.pid == pid && !w.exe.is_empty());
     let fallback = if current.is_none() && pid != 0 { util::process_path(pid) } else { None };
     let exe = current.map(|w| w.exe.as_str()).or(fallback.as_deref()).unwrap_or("");
+    if capture_program(exe, || wins::selection_style(front)) {
+        return matches(cfg, exe);
+    }
     protected(cfg, exe, wins::fullscreen(front).is_some(), wins::game_running(), || wins::listed_game(&exe.to_lowercase()))
 }
 
@@ -124,7 +120,11 @@ mod tests {
         for p in
             ["Weixin.exe", r"C:\WX\WeChat.exe", "QQ.exe", r"C:\QQ\QQKit.exe", "qqkit.EXE", "QQNT.exe", "QQScreenshot.exe", "SnippingTool.exe", "ScreenClippingHost.exe", "Snipaste.exe", "PixPin.exe"]
         {
-            assert!(!protected(&cfg, p, true, true, || true), "{p}");
+            assert!(capture_program(p, || true), "{p}");
+        }
+        for p in ["QQ.exe", "QQKit.exe", "Weixin.exe", "WeChatPlayer.exe"] {
+            assert!(!capture_program(p, || false));
+            assert!(protected(&cfg, p, true, false, || false));
         }
         for p in ["Wow.exe", "sim.exe", "NotQQ.exe", "NotQQKit.exe", "browser.exe"] {
             assert!(protected(&cfg, p, true, false, || false), "{p}");
@@ -135,8 +135,8 @@ mod tests {
         let mut p = Protection::default();
         let t = Instant::now();
         let exe = r"D:\QQ\QQKit.exe";
-        let overlay = capture_program(exe);
-        let detected = protected(&Games::default(), exe, true, true, || true);
+        let overlay = capture_program(exe, || true);
+        let detected = !overlay && protected(&Games::default(), exe, true, true, || true);
         assert!(!p.update(true, false, detected, overlay, t));
         assert!(p.update(true, true, detected, overlay, t + SETTLE * 3));
         assert!(p.resume_at().is_none());
