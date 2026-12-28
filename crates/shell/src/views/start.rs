@@ -12,12 +12,67 @@ const GROUP: f32 = 33.;
 const ITEM: f32 = 45.;
 const ALPHA: &str = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
+// Keep the full catalog for explicit searches, window matching and user pins.
+fn is_action(app: &smooth_platform::apps::App) -> bool {
+    if app.action_only {
+        return true;
+    }
+    let name = app.name.trim().to_lowercase();
+    let file = app.target.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
+    let exe = file.strip_suffix(".exe").unwrap_or(&file);
+    let uninstaller = matches!(exe, "uninstall" | "uninst" | "uninstaller" | "unwise") || exe.strip_prefix("unins").is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()));
+    if uninstaller
+        || name.is_empty()
+        || name.starts_with("卸载")
+        || name.ends_with("卸载")
+        || name.starts_with("解除安装")
+        || name == "uninstall"
+        || name.starts_with("uninstall ")
+        || name.ends_with(" uninstall")
+    {
+        return true;
+    }
+    let compact = name.split_whitespace().collect::<String>();
+    matches!(
+        compact.as_str(),
+        "新建文档"
+            | "新建文字文档"
+            | "新建表格"
+            | "新建电子表格"
+            | "新建幻灯片"
+            | "新建演示文稿"
+            | "新建演示"
+            | "新建pdf"
+            | "新建pdf文档"
+            | "newdocument"
+            | "newspreadsheet"
+            | "newpresentation"
+            | "newpdf"
+            | "newpdfdocument"
+            | "readme"
+            | "releasenotes"
+            | "使用说明"
+            | "官方网站"
+            | "用户手册"
+            | "用户指南"
+    ) || name.ends_with(" official website")
+        || name.ends_with("官方网站")
+}
+
 pub fn groups(apps: &[smooth_platform::apps::App]) -> Vec<(char, Vec<usize>)> {
     use windows::{core::HSTRING, Globalization::Collation::CharacterGroupings};
     let collator = CharacterGroupings::Create(&HSTRING::from("zh-Hans-CN")).or_else(|_| CharacterGroupings::new()).ok();
     let mut groups = std::collections::BTreeMap::<char, Vec<usize>>::new();
+    let mut seen = std::collections::HashSet::new();
     for (i, app) in apps.iter().enumerate() {
-        let name = app.name.trim_start();
+        if is_action(app) {
+            continue;
+        }
+        let name = app.name.trim();
+        let identity = if app.target.is_empty() { &app.id } else { &app.target };
+        if !identity.is_empty() && !seen.insert((name.to_lowercase(), identity.to_lowercase())) {
+            continue;
+        }
         let ch = name.chars().next().unwrap_or('#');
         let group = if ch.is_ascii_alphabetic() {
             ch.to_ascii_uppercase()
@@ -71,12 +126,8 @@ pub fn pinned(st: &State) -> Vec<String> {
     }
 }
 /// The apps listed below the pins.
-fn listed(st: &State) -> &[smooth_platform::apps::App] {
-    if st.cfg.search.all_apps {
-        &st.apps
-    } else {
-        &[]
-    }
+fn show_apps(st: &State) -> bool {
+    st.cfg.search.all_apps && !st.app_groups.is_empty()
 }
 fn searching(st: &State) -> bool {
     !st.draft(Field::Search).trim().is_empty()
@@ -92,7 +143,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let pins = pinned(st).len().div_ceil(COLS).clamp(1, 3) as f32;
     let recent = if st.cfg.search.recent { st.recent.len().min(6).div_ceil(2) as f32 } else { 0.0 };
     // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
-    let apps = if listed(st).is_empty() { 0.0 } else { 48.0 + 5.2 * ITEM };
+    let apps = if !show_apps(st) { 0.0 } else { 48.0 + 5.2 * ITEM };
     let list = 30.0 + pins * TILE + if recent > 0.0 { 34.0 + recent * 48.0 } else { 0.0 } + apps;
     (670.0f32.min(ctx.w - 24.), (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
 }
@@ -109,7 +160,7 @@ pub fn draw(ui: &mut Ui) {
     let mut foot = a.cut_bottom(40.0);
     a.cut_bottom(10.0);
     let mut list = 30. + pinned(st).len().div_ceil(COLS).max(1) as f32 * TILE + if recent(st) > 0 { 34. + recent(st).div_ceil(2) as f32 * 48. } else { 0. };
-    if !listed(st).is_empty() {
+    if show_apps(st) {
         let idx = a.cut_right(58.);
         a.cut_right(10.);
         list += 42.;
@@ -184,11 +235,11 @@ pub fn body(ui: &mut Ui) {
             }
         }
     }
-    if listed(st).is_empty() {
+    if !show_apps(st) {
         return;
     }
     let mut top = a.cut_top(42.).inset(6., 0.);
-    ui.right(&format!("{} 个应用", st.apps.len()), top.cut_right(100.), 12., 450, c.dim);
+    ui.right(&format!("{} 个应用", st.app_groups.iter().map(|(_, items)| items.len()).sum::<usize>()), top.cut_right(100.), 12., 450, c.dim);
     ui.text(tr("All apps"), top, 14., 650, c.text);
     for (letter, items) in &st.app_groups {
         let mut band = a.cut_top(GROUP).inset(6., 0.);
@@ -307,6 +358,52 @@ fn results(ui: &mut Ui, mut a: Rect) {
 #[cfg(test)]
 mod group_tests {
     use super::*;
+    #[test]
+    fn drawer_skips_actions_without_renumbering_real_apps() {
+        let names =
+            ["卸载", "卸载音乐", "WeGame卸载", "Uninstall", "新建 PDF", "新建幻灯片", "新建文档", "新建表格", "New Presentation", "ONLYOFFICE", "Xbox", "新手盒子BETA", "性能监视器", "Windows 设置"];
+        let apps = names.map(|name| smooth_platform::apps::App { name: name.into(), ..Default::default() });
+        let mut visible: Vec<_> = groups(&apps).into_iter().flat_map(|(_, v)| v).collect();
+        visible.sort_unstable();
+        assert_eq!(visible, (9..names.len()).collect::<Vec<_>>());
+        assert_eq!(apps[0].name, "卸载");
+        assert!(groups(&apps[..9]).is_empty());
+    }
+
+    #[test]
+    fn auxiliary_links_stay_searchable_but_do_not_get_a_letter() {
+        let apps = ["Transfer", "Voice", "Keyboard"].map(|name| smooth_platform::apps::App { name: name.into(), action_only: name != "Keyboard", ..Default::default() });
+        assert_eq!(groups(&apps), vec![('K', vec![2])]);
+        assert_eq!(apps[0].name, "Transfer");
+    }
+
+    #[test]
+    fn distinguish_shared_launchers_and_duplicate_links() {
+        let apps = [("Editor", "app.exe"), ("editor ", "APP.EXE"), ("Recorder", "app.exe"), ("Editor", "other.exe"), ("Remove", "unins000.exe"), ("Uninstaller Pro", "pro.exe")]
+            .map(|(name, target)| smooth_platform::apps::App { name: name.into(), target: target.into(), ..Default::default() });
+        let mut visible: Vec<_> = groups(&apps).into_iter().flat_map(|(_, v)| v).collect();
+        visible.sort_unstable();
+        assert_eq!(visible, [0, 2, 3, 5]);
+    }
+
+    #[test]
+    #[ignore = "read-only check of the current Windows app catalog"]
+    fn local_drawer_inventory() {
+        use windows::Win32::System::WinRT::*;
+        unsafe { RoInitialize(RO_INIT_SINGLETHREADED).unwrap() };
+        let apps = smooth_platform::apps::installed();
+        let visible: Vec<_> = groups(&apps).into_iter().flat_map(|(_, v)| v).collect();
+        assert!(!visible.is_empty());
+        assert!(visible.iter().all(|&i| !is_action(&apps[i])));
+        for app in apps.iter().filter(|a| !is_action(a)) {
+            assert!(visible.iter().any(|&i| apps[i].name.trim().to_lowercase() == app.name.trim().to_lowercase()));
+        }
+        let uninstall = apps.iter().filter(|a| a.name.contains("卸载") || a.name.to_ascii_lowercase().starts_with("uninstall")).count();
+        let create = apps.iter().filter(|a| a.name.starts_with("新建") && is_action(a)).count();
+        println!("catalog={} visible={} uninstall={} create={}", apps.len(), visible.len(), uninstall, create);
+        unsafe { RoUninitialize() };
+    }
+
     #[test]
     fn index_partitions_apps_without_duplicates() {
         let apps = ["7-zip", "Alpaca", "beta", "aZ", " 中文", "!App"].map(|s| smooth_platform::apps::App { name: s.into(), ..Default::default() });

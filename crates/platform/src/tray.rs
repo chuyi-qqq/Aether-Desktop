@@ -1,3 +1,4 @@
+// Modified by Aether Desktop contributors on 2026-12-28, based on Smooth 0.6.0.
 //! Notification-area icons. Programs send them to whatever window is called `Shell_TrayWnd`;
 //! this one stands in front of Explorer's, keeps a copy, and passes every message on.
 use crate::image::{self, Pixels};
@@ -6,7 +7,8 @@ use crate::Post;
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
@@ -23,13 +25,106 @@ pub struct Icon {
     /// Window handles, list positions and tooltips can all change during a session.
     pub pin_key: String,
     pub tip: String,
-    pub image: Option<std::sync::Arc<Pixels>>,
+    pub image: Option<Arc<Pixels>>,
+    qq: Option<QqFrames>,
     pub hidden: bool,
     callback: u32,
     version: u32,
 }
 
+// A tray message has no "read" flag. QQ's square contact tile fills the
+// bitmap, unlike its masked status icons. Never promote a tile to idle.
+#[derive(Clone, Debug, PartialEq)]
+struct QqFrames {
+    idle: Option<Arc<Pixels>>,
+    last: Instant,
+}
+
+const QUIET: Duration = Duration::from_secs(3);
+
+fn qq_fallback(owner: isize) -> Option<Arc<Pixels>> {
+    qq_executable_icon(owner).or_else(|| {
+        // Shared Windows icon. Do not destroy it or keep a contact photo as the idle image.
+        let icon = unsafe { LoadIconW(None, IDI_APPLICATION) }.ok()?;
+        image::from_hicon(icon).map(Arc::new)
+    })
+}
+
+fn qq_executable_icon(owner: isize) -> Option<Arc<Pixels>> {
+    let path = crate::util::process_path(window_pid(owner))?;
+    if !matches!(crate::util::file_stem(&path).to_ascii_lowercase().as_str(), "qq" | "qqnt") || path.starts_with(r"\\") {
+        return None;
+    }
+    unsafe {
+        let mut small = HICON::default();
+        ExtractIconExW(&HSTRING::from(path), 0, None, Some(&mut small), 1);
+        if small.is_invalid() {
+            return None;
+        }
+        let pixels = image::from_hicon(small);
+        let _ = DestroyIcon(small);
+        pixels.map(Arc::new)
+    }
+}
+
+fn snapshot(icons: &[Icon]) -> Vec<Icon> {
+    icons.iter().map(Icon::public_copy).collect()
+}
+
 impl Icon {
+    fn public_copy(&self) -> Self {
+        Self { qq: None, ..self.clone() }
+    }
+
+    fn is_qq(&self) -> bool {
+        self.pin_key.starts_with("app:qq:") || self.pin_key.starts_with("app:qqnt:")
+    }
+
+    fn frame(&mut self, pixels: Option<Pixels>, now: Instant) {
+        let Some(p) = pixels.filter(|p| p.bgra.as_chunks::<4>().0.iter().any(|px| px[3] > 12)) else {
+            if let Some(q) = &self.qq {
+                if let Some(idle) = &q.idle {
+                    self.image = Some(idle.clone());
+                    self.qq = None;
+                }
+            }
+            return;
+        };
+        if self.is_qq() {
+            let px = p.bgra.as_chunks::<4>().0;
+            // The 16px and 32px app icons can be over 90% opaque. A single
+            // masked corner is enough to trust a new status from the client.
+            if px.iter().all(|v| v[3] >= 240) {
+                self.qq.get_or_insert_with(|| QqFrames { idle: self.image.clone(), last: now }).last = now;
+            } else {
+                self.qq = None;
+            }
+        }
+        if self.image.as_deref() != Some(&p) {
+            self.image = Some(Arc::new(p));
+        }
+    }
+
+    fn settle_qq(&mut self, now: Instant, fallback: impl FnOnce(isize) -> Option<Arc<Pixels>>) -> bool {
+        let Some(q) = &self.qq else { return false };
+        if now.saturating_duration_since(q.last) < QUIET {
+            return false;
+        }
+        let Some(idle) = q.idle.clone().or_else(|| fallback(self.hwnd)) else {
+            // Keep the slot clickable and retry later without caching the avatar as idle.
+            if let Some(pending) = &mut self.qq {
+                pending.last = now;
+            }
+            return false;
+        };
+        self.qq = None;
+        if self.image.as_ref() == Some(&idle) {
+            return false;
+        }
+        self.image = Some(idle);
+        !self.hidden
+    }
+
     pub fn available(&self) -> bool {
         !self.hidden && !self.of_windows() && self.image.is_some()
     }
@@ -169,7 +264,7 @@ fn apply(list: &mut Vec<Icon>, r: &Request, image: impl Fn(isize) -> Option<Pixe
                 list.push(Icon { hwnd: r.hwnd, uid: r.uid, guid, pin_key: pin_key(r, by_guid), ..Default::default() });
                 list.len() - 1
             });
-            let before = list[i].clone();
+            let before = list[i].public_copy();
             let o = &mut list[i];
             // A program that names its icon by GUID may leave its window out of later requests.
             // Keep the one we know, or the icon is taken for dead and removed.
@@ -182,19 +277,21 @@ fn apply(list: &mut Vec<Icon>, r: &Request, image: impl Fn(isize) -> Option<Pixe
             if r.flags & NIF_TIP.0 != 0 {
                 o.tip = r.tip.clone();
             }
+            if r.what == ADD && o.is_qq() {
+                o.qq = None;
+                o.image = None;
+            }
             if r.flags & NIF_ICON.0 != 0 {
-                // Messaging clients blink by sending a transparent frame. Keep the
-                // last visible frame for this identity, but respect HIDDEN and DELETE.
-                if let Some(p) = image(r.hicon).filter(|p| p.bgra.as_chunks::<4>().0.iter().any(|px| px[3] > 12)) {
-                    if o.image.as_deref() != Some(&p) {
-                        o.image = Some(p.into());
-                    }
+                if r.hicon == 0 {
+                    o.frame(None, Instant::now());
+                } else if let Some(p) = image(r.hicon) {
+                    o.frame(Some(p), Instant::now());
                 }
             }
             if r.flags & NIF_STATE.0 != 0 && r.mask & NIS_HIDDEN.0 != 0 {
                 o.hidden = r.state & NIS_HIDDEN.0 != 0;
             }
-            Some(before != list[i] || at.is_none())
+            Some(before != o.public_copy() || at.is_none())
         }
         _ => Some(false),
     }
@@ -415,24 +512,20 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                         return LRESULT(at);
                     }
                 }
-                let through = if c.dwData == 0 { forward_appbar(w, c) } else { forward(m, w, l) };
                 if c.dwData != 1 || c.lpData.is_null() {
-                    return through;
+                    return if c.dwData == 0 { forward_appbar(w, c) } else { forward(m, w, l) };
                 }
                 let bytes = std::slice::from_raw_parts(c.lpData as *const u8, c.cbData as usize);
-                let Some(r) = parse(bytes) else { return through };
-                let mut ok = through;
+                let Some(r) = parse(bytes) else { return forward(m, w, l) };
+                let mut ok = LRESULT(0);
                 let mut events = vec![];
                 HOST.with_borrow_mut(|host| {
                     let Some(host) = host else { return };
-                    match apply(&mut host.icons, &r, |i| image::from_hicon(HICON(i as _)), |i| host.restart.remember(&i, window_pid)) {
-                        Some(changed) => {
-                            ok = LRESULT(1);
-                            if changed {
-                                events.push((host.post.clone(), Event::Icons(host.icons.clone())));
-                            }
+                    if let Some(changed) = apply(&mut host.icons, &r, |i| image::from_hicon(HICON(i as _)), |i| host.restart.remember(&i, window_pid)) {
+                        ok = LRESULT(1);
+                        if changed {
+                            events.push((host.post.clone(), Event::Icons(snapshot(&host.icons))));
                         }
-                        None => ok = LRESULT(0),
                     }
                     if r.what <= MODIFY && r.flags & NIF_INFO.0 != 0 && !r.info.is_empty() {
                         events.push((host.post.clone(), Event::Balloon { hwnd: r.hwnd, title: r.title.clone(), body: r.info.clone() }));
@@ -441,6 +534,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 for (p, e) in events {
                     p(e);
                 }
+                // Sending to Explorer can re-enter this window with a NEWER frame.
+                // Commit and queue this request first, outside the borrow when forwarding.
+                forward(m, w, l);
                 ok
             }
             WM_TIMER => {
@@ -457,7 +553,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     let n = host.icons.len();
                     host.icons.retain(|i| IsWindow(Some(hwnd(i.hwnd))).as_bool());
                     ask = host.restart.tick(bar, first == Some(h), &host.icons, window_pid);
-                    (n != host.icons.len()).then(|| (host.post.clone(), host.icons.clone()))
+                    let now = Instant::now();
+                    let mut changed = n != host.icons.len();
+                    for icon in &mut host.icons {
+                        changed |= icon.settle_qq(now, qq_fallback);
+                    }
+                    changed.then(|| (host.post.clone(), snapshot(&host.icons)))
                 });
                 if let Some((p, i)) = dead {
                     p(Event::Icons(i));
@@ -613,7 +714,8 @@ mod tests {
     fn transparent_flash_is_not_an_icon_or_a_delete() {
         let mut list = vec![];
         let send = |list: &mut Vec<Icon>, op, alpha| {
-            let req = parse(&wire(op, 7, NIF_ICON.0, "")).unwrap();
+            let mut req = parse(&wire(op, 7, NIF_ICON.0, "")).unwrap();
+            req.hicon = 1;
             apply(list, &req, |_| Some(Pixels { w: 1, h: 1, bgra: vec![0, 0, 0, alpha] }), drop)
         };
         send(&mut list, ADD, 0);
@@ -625,6 +727,190 @@ mod tests {
         assert_eq!(send(&mut list, MODIFY, 210), Some(true));
         send(&mut list, DELETE, 0);
         assert!(list.is_empty());
+    }
+
+    fn pixel(n: u8) -> Option<Pixels> {
+        let mut bgra = [n, n, n, if n == 0 { 0 } else { 255 }].repeat(16);
+        if n == 1 || n == 4 {
+            bgra[..16].fill(0);
+        }
+        Some(Pixels { w: 4, h: 4, bgra })
+    }
+
+    fn qq() -> Icon {
+        Icon { pin_key: "app:qq:3".into(), hwnd: 101, uid: 3, ..Default::default() }
+    }
+
+    #[test]
+    fn qq_read_and_missed_final_icon() {
+        let mut i = qq();
+        let t = Instant::now();
+        i.frame(pixel(1), t);
+        i.frame(pixel(2), t);
+        i.frame(pixel(0), t);
+        assert_eq!(i.image.as_deref(), pixel(1).as_ref());
+        assert!(i.available());
+        i.frame(pixel(2), t);
+        i.frame(pixel(3), t + Duration::from_secs(2));
+        assert!(!i.settle_qq(t + QUIET, |_| None));
+        assert_eq!(i.image.as_deref(), pixel(3).as_ref());
+        assert!(i.settle_qq(t + QUIET * 2, |_| None));
+        assert_eq!(i.image.as_deref(), pixel(1).as_ref());
+        assert!(!i.settle_qq(t + QUIET * 3, |_| None));
+        i.frame(None, t);
+        i.frame(pixel(2), t);
+        i.frame(pixel(1), t);
+        assert!(!i.settle_qq(t + QUIET, |_| None));
+        assert_eq!(i.image.as_deref(), pixel(1).as_ref());
+    }
+
+    #[test]
+    fn qq_temporary_windows_icons_are_snapshotted_before_release() {
+        let mut list = vec![qq()];
+        let mut r = parse(&wire(MODIFY, 3, NIF_ICON.0, "")).unwrap();
+        r.hwnd = 101;
+        for n in [42u8, 160, 0, 160, 42] {
+            let mask = [if n == 0 { 255 } else { 0 }; 32];
+            let mut rgba = [n, n, n, if n == 0 { 0 } else { 255 }].repeat(16 * 16);
+            if n == 42 {
+                rgba[128..384].fill(0);
+            }
+            let h = unsafe { CreateIcon(None, 16, 16, 1, 32, mask.as_ptr(), rgba.as_ptr()) }.unwrap();
+            r.hicon = h.0 as isize;
+            let changed = apply(&mut list, &r, |i| image::from_hicon(HICON(i as _)), drop);
+            unsafe { DestroyIcon(h) }.unwrap();
+            assert_eq!(changed, Some(true));
+            assert_eq!(list[0].image.as_ref().unwrap().bgra[0], if n == 0 { 42 } else { n });
+        }
+    }
+
+    #[test]
+    fn qq_status_and_other_clients_are_independent() {
+        let t = Instant::now();
+        let mut a = qq();
+        let mut b = qq();
+        let mut c = Icon { pin_key: "app:other:3".into(), ..Default::default() };
+        for i in [&mut a, &mut b, &mut c] {
+            i.frame(pixel(1), t);
+            i.frame(pixel(2), t);
+        }
+        a.frame(None, t);
+        a.frame(pixel(4), t);
+        assert!(!a.settle_qq(t + QUIET, |_| None));
+        for i in [&mut a, &mut b, &mut c] {
+            i.frame(pixel(0), t + QUIET);
+        }
+        assert_eq!(a.image.as_deref(), pixel(4).as_ref());
+        assert_eq!(b.image.as_deref(), pixel(1).as_ref());
+        assert_eq!(c.image.as_deref(), pixel(2).as_ref());
+    }
+
+    #[test]
+    fn qq_almost_opaque_status_after_a_flash_is_authoritative() {
+        let mut i = qq();
+        let t = Instant::now();
+        i.frame(pixel(1), t);
+        i.frame(pixel(2), t);
+        let mut masked = pixel(3).unwrap();
+        masked.bgra[3] = 0;
+        i.frame(Some(masked.clone()), t);
+        assert!(!i.settle_qq(t + QUIET, |_| None));
+        assert_eq!(i.image.as_deref(), Some(&masked));
+        i.frame(pixel(2), t + QUIET);
+        i.frame(None, t + QUIET);
+        assert_eq!(i.image.as_deref(), Some(&masked));
+    }
+
+    #[test]
+    fn qq_first_avatar_no_fallback_preserves_slot_until_retry_or_restore() {
+        let t = Instant::now();
+        for hidden in [false, true] {
+            let mut i = qq();
+            i.frame(pixel(2), t);
+            i.hidden = hidden;
+            assert!(!i.settle_qq(t + QUIET, |_| None));
+            assert_eq!(i.image.as_deref(), pixel(2).as_ref());
+            assert_eq!(i.available(), !hidden);
+            assert!(!i.settle_qq(t + QUIET, |_| panic!("busy retry")));
+            i.frame(pixel(3), t + QUIET);
+            assert!(i.qq.as_ref().unwrap().idle.is_none());
+            assert_eq!(i.settle_qq(t + QUIET * 2, |_| pixel(1).map(Arc::new)), !hidden);
+            i.hidden = false;
+            assert!(i.available());
+            assert_eq!(i.image.as_deref(), pixel(1).as_ref());
+            i.frame(pixel(4), t + QUIET * 3);
+            assert!(!i.settle_qq(t + QUIET * 4, |_| panic!("stale timer")));
+            assert_eq!(i.image.as_deref(), pixel(4).as_ref());
+        }
+    }
+
+    #[test]
+    fn qq_unknown_owner_uses_shared_windows_icon() {
+        let mut i = qq();
+        i.hwnd = 0;
+        let t = Instant::now();
+        i.frame(pixel(2), t);
+        assert!(i.settle_qq(t + QUIET, qq_fallback));
+        assert!(i.available());
+        assert_ne!(i.image.as_deref(), pixel(2).as_ref());
+        assert!(i.qq.is_none());
+    }
+
+    #[test]
+    fn qq_missing_blank_first_avatar_hidden_and_duplicate_add() {
+        let t = Instant::now();
+        let mut i = qq();
+        i.frame(pixel(2), t);
+        assert!(snapshot(&[i.clone()])[0].qq.is_none());
+        assert!(i.settle_qq(t + QUIET, |_| pixel(1).map(Arc::new)));
+        assert_eq!(i.image.as_deref(), pixel(1).as_ref());
+        i.frame(pixel(2), t);
+        assert!(i.settle_qq(t + QUIET, |_| panic!("already have the idle icon")));
+        assert_eq!(i.image.as_deref(), pixel(1).as_ref());
+        i.hidden = true;
+        i.frame(pixel(2), t);
+        assert!(!i.settle_qq(t + QUIET, |_| None));
+        assert_eq!(i.image.as_deref(), pixel(1).as_ref());
+        i.hidden = false;
+        i.frame(pixel(2), t);
+        let mut icons = vec![i];
+        let mut r = parse(&wire(ADD, 3, NIF_TIP.0, "new")).unwrap();
+        r.hwnd = 101;
+        assert_eq!(apply(&mut icons, &r, |_| None, drop), Some(true));
+        assert!(icons[0].qq.is_none() && icons[0].image.is_none());
+        assert_eq!(icons.len(), 1);
+    }
+
+    #[test]
+    fn qq_wire_null_invalid_hide_delete_and_readd() {
+        let mut icons = vec![qq()];
+        let mut r = parse(&wire(MODIFY, 3, NIF_ICON.0, "")).unwrap();
+        r.hwnd = 101;
+        let mut send = |r: &Request| apply(&mut icons, r, |n| if n == 9 { None } else { pixel(n as u8) }, drop);
+        r.hicon = 1;
+        assert_eq!(send(&r), Some(true));
+        r.hicon = 2;
+        assert_eq!(send(&r), Some(true));
+        assert_eq!(send(&r), Some(false));
+        r.hicon = 9;
+        assert_eq!(send(&r), Some(false));
+        r.hicon = 0;
+        assert_eq!(send(&r), Some(true));
+        r.flags = NIF_STATE.0;
+        r.mask = NIS_HIDDEN.0;
+        r.state = NIS_HIDDEN.0;
+        assert_eq!(send(&r), Some(true));
+        assert!(!icons[0].available());
+        r.what = DELETE;
+        apply(&mut icons, &r, |_| None, drop);
+        assert!(icons.is_empty());
+        icons.push(qq());
+        r.what = ADD;
+        r.flags = NIF_ICON.0;
+        r.hicon = 4;
+        apply(&mut icons, &r, |_| pixel(4), drop);
+        icons[0].frame(None, Instant::now());
+        assert_eq!(icons[0].image.as_deref(), pixel(4).as_ref());
     }
 
     #[test]

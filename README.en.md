@@ -10,12 +10,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.4.7/Aether-Desktop-v0.4.7-Windows-x64.zip"><strong>Download for Windows ↓</strong></a>　·
-  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/tag/v0.4.7">v0.4.7 pre-release</a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.4.8/Aether-Desktop-v0.4.8-Windows-x64.zip"><strong>Download for Windows ↓</strong></a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/tag/v0.4.8">v0.4.8 pre-release</a>　·
   <a href="#quick-start">Quick start</a>　·
   <a href="#upgrading-from-an-earlier-version">Upgrading</a>　·
   <a href="https://github.com/chuyi-qqq/Aether-Desktop/issues">Report an issue</a>
 </p>
+
+**New in 0.4.8**　All apps hides common uninstallers, document creation shortcuts and WeType secondary actions. Search and pinning still work. This version also improves QQ status icon recovery and small tray icons. [Validation and limitations (Chinese)](VALIDATION.md)
 
 ## A closer look
 
@@ -45,7 +47,7 @@ Open **Desktop → Layout** (桌面美化 → 布局) to choose a preset, alignm
 
 ## Quick start
 
-1. Download the [Windows x64 ZIP](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.4.7/Aether-Desktop-v0.4.7-Windows-x64.zip) and extract it to a writable folder. If you already use Aether, read the [upgrade instructions](#upgrading-from-an-earlier-version) first.
+1. Download the [Windows x64 ZIP](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.4.8/Aether-Desktop-v0.4.8-Windows-x64.zip) and extract it to a writable folder. If you already use Aether, read the [upgrade instructions](#upgrading-from-an-earlier-version) first.
 2. Quit any other copy of Aether. Open PowerShell in the **体验版** folder and try it alongside the Windows taskbar. This mode leaves system shortcuts alone.
 
    ```powershell
@@ -57,11 +59,11 @@ Open **Desktop → Layout** (桌面美化 → 布局) to choose a preset, alignm
 ### Upgrading from an earlier version
 
 > [!IMPORTANT]
-> **Before moving or deleting an older copy**, release any folder, drive or This PC associations it owns. Turn them off in that version's settings, or run `.\Aether.exe --restore-folders` from its original directory. Quit the old copy, back up `AetherData`, and place a copy of that folder next to the new executable. Version 0.4.7 leaves associations owned by other paths untouched.
+> **Before moving or deleting an older copy**, release any folder, drive or This PC associations it owns. Turn them off in that version's settings, or run `.\Aether.exe --restore-folders` from its original directory. Quit the old copy, back up `AetherData`, and place a copy of that folder next to the new executable. Version 0.4.8 leaves associations owned by other paths untouched.
 
 ### File and task managers
 
-- **[Arke](https://github.com/Koimsurai/Arke)** — Aether 0.4.7 offers a launch preference and a read-only status check. Windows or Arke handles folders and <kbd>Win</kbd> + <kbd>E</kbd>. Turning off “Prefer Arke” in Aether leaves Arke's own system registrations in place.
+- **[Arke](https://github.com/Koimsurai/Arke)** — Aether 0.4.8 offers a launch preference and a read-only status check. Windows or Arke handles folders and <kbd>Win</kbd> + <kbd>E</kbd>. Turning off “Prefer Arke” in Aether leaves Arke's own system registrations in place.
 - **[Argus](https://github.com/Ray-lea/Argus)** — Open the task manager or its Performance page from the Dock. Handling <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Esc</kbd> is a separate option.
 
 Both tools are optional and update independently. If Aether cannot find an installed copy or start its process, it asks Windows to open the corresponding tool. Windows may still route that request to another registered app.

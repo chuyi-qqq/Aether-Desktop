@@ -1,3 +1,4 @@
+// Modified by Aether Desktop contributors on 2026-12-28, based on Smooth 0.6.0.
 //! Installed apps, their icons, and what is pinned to the Windows taskbar.
 use crate::image::{self, Pixels};
 use crate::util::{reg_bytes, reg_keys, reg_text, reg_u32, take};
@@ -28,6 +29,8 @@ pub struct App {
     /// The folder of a package or a game.
     pub place: String,
     pub remove: Remove,
+    /// A secondary verb of an application. Keep it searchable, without retaining the arguments.
+    pub action_only: bool,
 }
 
 fn prop(i: &IShellItem2, k: &PROPERTYKEY) -> String {
@@ -41,6 +44,23 @@ const fn package(pid: u32) -> PROPERTYKEY {
 const PACKAGE_PLACE: PROPERTYKEY = package(15);
 const PACKAGE_NAME: PROPERTYKEY = package(21);
 
+fn secondary_action(target: &str, arguments: &str) -> bool {
+    let exe = target.rsplit(['/', '\\']).next().unwrap_or("");
+    let arg = arguments.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+    matches!(arg.as_str(), "--uninstall" | "/uninstall" | "-uninstall")
+        || (matches!(exe.to_ascii_lowercase().as_str(), "wetype_update.exe" | "wetype.exe") && matches!(arg.as_str(), "-url" | "-showfiletransfer"))
+}
+
+#[test]
+fn distinguish_launcher_actions_from_the_primary_entry() {
+    assert!(secondary_action(r"C:\Apps\WeType_Update.exe", "-showFileTransfer"));
+    assert!(secondary_action("wetype_update.exe", "  -url https://example.org"));
+    assert!(!secondary_action("wetype_update.exe", "-showsetting"));
+    assert!(!secondary_action("reader.exe", "-url https://example.org"));
+    assert!(secondary_action("editor.exe", "--uninstall"));
+    assert!(!secondary_action("terminal.exe", "--profile account"));
+}
+
 /// Shortcuts that hand something to a common program, such as a prepared command prompt, must
 /// not claim every window of that program. The flag says whether the shortcut has arguments.
 fn own_targets(v: Vec<(App, bool)>) -> Vec<App> {
@@ -49,7 +69,7 @@ fn own_targets(v: Vec<(App, bool)>) -> Vec<App> {
     v.into_iter()
         .map(|(mut a, args)| {
             let t = a.target.to_lowercase();
-            if args && (t.starts_with(&windows) || plain.contains(&t)) {
+            if a.action_only || (args && (t.starts_with(&windows) || plain.contains(&t))) {
                 a.target.clear();
             }
             a
@@ -80,7 +100,9 @@ pub fn installed() -> Vec<App> {
                     a.place = get(&PACKAGE_PLACE);
                     a.remove = removable(get(&PACKAGE_NAME));
                 }
-                out.push((a, !get(&PKEY_Link_Arguments).is_empty()));
+                let args = get(&PKEY_Link_Arguments);
+                a.action_only = secondary_action(&a.target, &args);
+                out.push((a, !args.is_empty()));
             }
             Ok(out)
         }

@@ -29,13 +29,31 @@ pub(super) fn toggle_pin(key: String) -> Act {
     Act::Set(Rc::new(move |cfg| cfg.bar.toggle_tray_pin(&key)))
 }
 
+fn tray_target(q: Rect, size: f32, scale: f32) -> Rect {
+    let side = (size * scale).round();
+    let origin = |c: f32| (c * scale - side * 0.5).round() / scale;
+    rect(origin(q.cx()), origin(q.cy()), side / scale, side / scale)
+}
+
+#[test]
+fn tray_target_snaps_to_device_pixels() {
+    let q = rect(17.3, 12.7, 39., 39.);
+    for scale in [1., 1.25, 1.5, 1.75, 2.] {
+        let r = tray_target(q, 25., scale);
+        for v in [r.x, r.y, r.right(), r.bottom()] {
+            assert!((v * scale - (v * scale).round()).abs() < 0.0001);
+        }
+        assert!((r.cx() - q.cx()).abs() * scale <= 0.501);
+    }
+}
+
 pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect, size: f32) {
     let tip = tray_label(ui.st, i);
     let s = ui.spot(q, &tip, 11.0, Act::Tray(i));
     s.alt = Act::TrayMenu(i);
     s.tip = Some(format!("{tip}  ·  右键打开应用菜单  ·  Shift + 右键管理固定"));
     let key = format!("tray:{i}");
-    let target = q.center(size, size);
+    let target = tray_target(q, size, ui.p.scale);
     if let Some(icon) = ui.st.icon(&key) {
         crate::ui::draw_sprite(ui.p, &ui.c, &Drawn::Icon(icon, 1.0), target);
     } else {

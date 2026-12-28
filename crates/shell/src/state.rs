@@ -464,6 +464,41 @@ pub struct State {
     pub autostart: bool,
 }
 
+// Reconstruct small live tray frames once per bitmap, before Direct2D scales
+// them to the monitor. Keep each colour inside its local range to avoid halos.
+fn tray_pixels(p: Pixels) -> Pixels {
+    let (w, h) = (p.w as usize, p.h as usize);
+    if w.min(h) < 2 || w.max(h) > 32 {
+        return p;
+    }
+    fn pass(src: &[u8], width: usize, height: usize) -> Vec<u8> {
+        let mut dst = vec![0; src.len() * 3];
+        for (y, row) in src.chunks_exact(width * 4).enumerate() {
+            let px = row.as_chunks::<4>().0;
+            for x in 0..width {
+                // Transpose so the same kernel can be used vertically.
+                let at = |i: usize| ((x * 3 + i) * height + y) * 4;
+                dst[at(1)..at(1) + 4].copy_from_slice(&px[x]);
+                for (slot, prev, next, far) in [(0, (x + 1).min(width - 1), x.saturating_sub(1), x.saturating_sub(2)), (2, x.saturating_sub(1), (x + 1).min(width - 1), (x + 2).min(width - 1))] {
+                    let out = &mut dst[at(slot)..at(slot) + 4];
+                    for c in 0..4 {
+                        let (a, b) = (px[x][c] as i32, px[next][c] as i32);
+                        let v = (22 * a + 10 * b - 3 * px[prev][c] as i32 - 2 * px[far][c] as i32 + 13) / 27;
+                        out[c] = v.clamp(a.min(b), a.max(b)) as u8;
+                    }
+                    let alpha = out[3];
+                    for channel in &mut out[..3] {
+                        *channel = (*channel).min(alpha);
+                    }
+                }
+            }
+        }
+        dst
+    }
+    let horizontal = pass(&p.bgra, w, h);
+    Pixels { w: p.w * 3, h: p.h * 3, bgra: pass(&horizontal, h, w * 3) }
+}
+
 impl State {
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
@@ -579,7 +614,7 @@ impl State {
             if let Some(Some(old)) = icons.get(key) {
                 return Some(old.clone());
             }
-            let p = os::image::trim(icon.image.as_deref()?.clone());
+            let p = tray_pixels(os::image::trim(icon.image.as_deref()?.clone()));
             let bitmap = Bitmap::new(p.w, p.h, p.bgra);
             icons.insert(key.to_owned(), Some(bitmap.clone()));
             return Some(bitmap);
@@ -691,6 +726,23 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn small_tray_art_preserves_samples_and_premultiplied_edges() {
+        let src = Pixels { w: 3, h: 2, bgra: vec![0, 0, 0, 0, 10, 80, 160, 160, 255, 255, 255, 255, 15, 25, 35, 255, 0, 0, 0, 0, 0, 90, 0, 90] };
+        let p = tray_pixels(src.clone());
+        assert_eq!((p.w, p.h), (9, 6));
+        for y in 0..2 {
+            for x in 0..3 {
+                let i = 4 * (y * 3 + x);
+                let j = 4 * ((3 * y + 1) * 9 + 3 * x + 1);
+                assert_eq!(src.bgra[i..i + 4], p.bgra[j..j + 4]);
+            }
+        }
+        assert!(p.bgra.as_chunks::<4>().0.iter().all(|q| q[..3].iter().all(|&c| c <= q[3])));
+        let hd = Pixels { w: 48, h: 48, bgra: vec![255; 48 * 48 * 4] };
+        assert_eq!(tray_pixels(hd.clone()), hd);
+    }
+
     #[test]
     fn tray_images_recover_without_the_file_loader() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
