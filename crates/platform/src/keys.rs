@@ -302,6 +302,20 @@ fn mask_key() -> bool {
 fn press(v: VIRTUAL_KEY, up: bool) -> INPUT {
     INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: v, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, dwExtraInfo: OURS, ..Default::default() } } }
 }
+/// Let the Windows input switcher change the foreground application's profile.
+pub fn next_input() -> bool {
+    if busy() || unsafe { GetAsyncKeyState(VK_SPACE.0 as i32) } < 0 {
+        return false;
+    }
+    let input = [press(VK_LWIN, false), press(VK_SPACE, false), press(VK_SPACE, true), press(VK_LWIN, true)];
+    unsafe {
+        let sent = SendInput(&input, size_of::<INPUT>() as i32);
+        if (1..4).contains(&sent) {
+            SendInput(&input[if sent == 2 { 2 } else { 3 }..], size_of::<INPUT>() as i32);
+        }
+        sent == 4
+    }
+}
 /// Press Ctrl+V for the user.
 pub fn paste() {
     unsafe {

@@ -61,6 +61,7 @@ impl App {
     }
     pub fn act(&mut self, a: Act, at: At) {
         let confirmed = at.slot == Slot::Menu && self.shown.menu.as_ref().is_some_and(|panel| matches!(panel.what, What::Menu(Menu::Confirm(_))));
+        let input_target = if matches!(a, Act::Input(_)) && at.slot == Slot::Menu { self.before() } else { 0 };
         // A menu is gone once something was chosen from it.
         if at.slot == Slot::Menu {
             self.close_menu();
@@ -69,7 +70,7 @@ impl App {
             Act::None | Act::Slide(_) => {}
             Act::Open(What::Menu(m)) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.
-                if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
+                if m != Menu::Input && matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
                     self.close(false);
                 }
                 self.open_menu(What::Menu(m), at.monitor, at.x, at.y)
@@ -89,15 +90,29 @@ impl App {
                 }
             }
             Act::ClearSettingsSearch => {
-                self.st.drafts.remove(&Field::SettingsSearch);
+                self.st.drafts.insert(Field::SettingsSearch, TextBox::default());
                 self.set_field(Some(Field::SettingsSearch));
+                self.edited(Field::SettingsSearch);
                 self.dirty |= topic::EDIT;
             }
-            Act::FindSetting(page, pos) => {
-                self.st.drafts.remove(&Field::SettingsSearch);
+            Act::FindSetting(page, pos, index) => {
+                let Some(What::Settings(from)) = self.panel().cloned() else { return };
+                let query = self.st.draft(Field::SettingsSearch).to_owned();
                 self.open(What::Settings(page), Some(at.monitor), None);
-                self.st.setting_target = Some(pos);
-                self.dirty |= topic::VIEW;
+                if !self.game {
+                    self.st.search_return = Some((from, query, index));
+                    self.st.setting_target = Some(pos);
+                }
+            }
+            Act::BackToSearch => {
+                let Some((from, query, index)) = self.st.search_return.take() else { return };
+                self.open(What::Settings(from), Some(at.monitor), None);
+                if !self.game {
+                    self.st.drafts.insert(Field::SettingsSearch, TextBox::new(&query));
+                    self.st.settings_selected = index;
+                    self.set_field(Some(Field::SettingsSearch));
+                    self.reveal = true;
+                }
             }
             Act::JumpStart(y) => {
                 if let Some(s) = self.screens.iter_mut().find(|screen| screen.m.id == at.monitor) {
@@ -231,6 +246,10 @@ impl App {
                     // Do not wait for the player to answer.
                     if let Some(t) = &mut self.st.track {
                         (t.position, t.at, t.playing) = (t.now(), Instant::now(), !t.playing);
+                        if self.st.cfg.home.lyrics && self.st.cfg.home.media {
+                            self.st.lyrics.track(Some(t), &self.link, false);
+                        }
+                        self.cancel(Tick::Lyric);
                         self.dirty |= topic::MEDIA;
                     }
                 }
@@ -475,6 +494,41 @@ impl App {
                 self.set(|c| c.weather.town = Some(t));
             }
             Act::Set(f) => self.set(|c| f(c)),
+            Act::Lyrics(cmd) => {
+                use crate::lyrics::Command;
+                if matches!(cmd, Command::Folder) {
+                    let path = crate::lyrics::folder();
+                    if std::fs::create_dir_all(&path).is_err() || !util::open(&path.to_string_lossy()) {
+                        self.say("歌词", "无法打开本地歌词目录");
+                    }
+                    return;
+                }
+                if !self.st.cfg.home.lyrics || !self.st.cfg.home.media {
+                    return;
+                }
+                if let Some(t) = self.st.track.as_ref() {
+                    match cmd {
+                        Command::Reload => self.st.lyrics.track(Some(t), &self.link, true),
+                        Command::Align => self.st.lyrics.align(t, None),
+                        Command::Reset => self.st.lyrics.automatic(),
+                        Command::Adjust(ms) => self.st.lyrics.align(t, Some(ms)),
+                        Command::Folder => unreachable!(),
+                    }
+                    self.cancel(Tick::Lyric);
+                    self.dirty |= topic::MEDIA | topic::VIEW;
+                }
+            }
+            Act::Input(action) => {
+                if self.game || self.run.hands_off || !self.st.cfg.bar.input_indicator {
+                    return;
+                }
+                let front = if at.slot == Slot::Menu { input_target } else { wins::foreground() };
+                if front == 0 || self.to.indicator.try_send(crate::indicator::Request::Apply(front, action)).is_err() {
+                    self.say("输入法", "请先选中要输入的窗口，再试一次。");
+                } else {
+                    self.after(Tick::Indicator, 90);
+                }
+            }
             Act::Autostart(on) => {
                 if let Err(e) = crate::install::set_autostart(on) {
                     self.say(tr("That did not work"), &e.message());
@@ -600,15 +654,10 @@ impl App {
         };
         match f {
             Field::SettingsSearch => {
-                let first = self.front().and_then(|(n, slot)| {
-                    let page = &self.screens[n].surface(slot)?.page;
-                    page.order().into_iter().find_map(|place| {
-                        let act = &page.spot(place)?.act;
-                        matches!(act, Act::FindSetting(..)).then(|| act.clone())
-                    })
-                });
-                if let Some(act) = first {
-                    self.act(act, self.keyboard());
+                let hits = self.settings_results();
+                let index = self.st.settings_selected.min(hits.len().saturating_sub(1));
+                if let Some(hit) = hits.get(index) {
+                    self.act(hit.action(index), self.keyboard());
                 }
             }
             Field::Search | Field::Filter | Field::Clips => {}

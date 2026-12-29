@@ -1037,6 +1037,96 @@ fn plan_thumbs(list: &[(isize, Rect)], shown: bool, pending_at: Option<Instant>,
 mod tests {
     use super::*;
     #[test]
+    #[ignore = "hidden window lyric draw comparison; does not start audio or take over the desktop"]
+    fn lyric_draw_cost() -> Result<()> {
+        use windows::Win32::System::{
+            ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX},
+            Threading::{GetCurrentProcess, GetProcessTimes},
+            WinRT::*,
+        };
+        fn usage() -> Result<(u64, usize, usize)> {
+            unsafe {
+                let (mut start, mut end, mut kernel, mut user) = Default::default();
+                let h = GetCurrentProcess();
+                GetProcessTimes(h, &mut start, &mut end, &mut kernel, &mut user)?;
+                let mut mem = PROCESS_MEMORY_COUNTERS_EX::default();
+                GetProcessMemoryInfo(h, std::ptr::from_mut(&mut mem).cast(), size_of_val(&mem) as u32)?;
+                let ticks = |t: windows::Win32::Foundation::FILETIME| ((t.dwHighDateTime as u64) << 32) | t.dwLowDateTime as u64;
+                Ok((ticks(user) + ticks(kernel), mem.WorkingSetSize, mem.PrivateUsage))
+            }
+        }
+        assert!(std::env::var_os("AETHER_TEST").is_some());
+        unsafe { RoInitialize(RO_INIT_SINGLETHREADED)? }
+        let _q =
+            unsafe { CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA })? };
+        unsafe { windows::Win32::System::Ole::OleInitialize(None)? }
+        win::register()?;
+        let gfx = Gfx::new()?;
+        let mut st = crate::render::demo(true, None, None);
+        st.code = None;
+        st.cfg.home.media = true;
+        st.cfg.home.lyrics = true;
+        st.cfg.home.lyrics_two_lines = true;
+        st.look.animations = true;
+        st.lyrics.accept(0, crate::lyrics::parse("[00:00]<00:00>甲<00:00.60>乙<00:01.20>丙<00:01.80>丁\n[00:02.40]<00:02.40>Native <00:03.0>Dock <00:03.60>Test\n[00:04.20]下一行"));
+        let m = smooth_platform::util::monitors().into_iter().find(|m| m.primary).unwrap();
+        st.main = m.id;
+        st.monitor = m.id;
+        let motion = Motion::default();
+        let mut screen = Overlay::new(&gfx, &st, &m)?;
+        screen.restyle(&st, motion, false, None)?;
+        let shown = Shown::default();
+        screen.refresh(&st, motion, &shown, views::topic::ALL)?;
+        assert!(st.pill() == Pill::Media && screen.island(Island::Pill).is_some());
+        for full in [true, false, false, true] {
+            let mut times = Vec::new();
+            let begin = Instant::now();
+            let cpu = usage()?.0;
+            let mut next = 0u64;
+            for i in 0..120 {
+                unsafe {
+                    use windows::Win32::UI::WindowsAndMessaging::*;
+                    let mut msg = MSG::default();
+                    while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                        DispatchMessageW(&msg);
+                    }
+                }
+                let ms = i * 34;
+                if full || ms >= next {
+                    let t = st.track.as_mut().unwrap();
+                    t.at = Instant::now();
+                    t.position = ms as f64 / 1000.;
+                    next = ms + st.lyrics.delay(t, true).unwrap_or(5000);
+                    let now = Instant::now();
+                    if full {
+                        screen.refresh(&st, motion, &shown, views::topic::PILL)?
+                    } else {
+                        screen.with(&st, motion, Slot::Bar(Island::Pill), |cx, s| s.redraw(cx)).unwrap()?
+                    }
+                    times.push(now.elapsed());
+                    assert!(screen.surface(Slot::Bar(Island::Pill)).unwrap().page.out.sweep.is_some());
+                }
+                std::thread::sleep((begin + Duration::from_millis(ms + 34)).saturating_duration_since(Instant::now()));
+            }
+            times.sort();
+            let n = times.len();
+            if !full {
+                assert_eq!(n, 7)
+            }
+            let (end, ws, private) = usage()?;
+            eprintln!(
+                "every_frame={full} draws={n} median={:?} p95={:?} max={:?} cpu_one_core={:.2}% ws_mib={:.2} private_mib={:.2}",
+                times[n / 2],
+                times[(n * 95).div_ceil(100) - 1],
+                times[n - 1],
+                (end - cpu) as f64 * 1e-5 / begin.elapsed().as_secs_f64(),
+                ws as f64 / 1048576.,
+                private as f64 / 1048576.
+            );
+        }
+        Ok(())
+    }
+    #[test]
     #[ignore = "requires an interactive Windows graphics session, uses hidden windows only"]
     fn aether_hidden_window_cycle() -> Result<()> {
         use smooth_core::config::Desktop;
@@ -1102,6 +1192,7 @@ mod tests {
             screen.with(&st, motion, slot, |cx, s| s.page.hover(cx, None)).unwrap()?;
             let state = &screen.surface(Slot::Bar(Island::Status)).unwrap().page.out;
             assert!(state.spots.iter().any(|s| matches!(s.act, Act::Toggle(What::Quick(Quick::Tray)))));
+            assert!(state.spots.iter().any(|s| matches!(s.act, Act::Open(What::Menu(Menu::Input))) && matches!(&s.alt,Act::Url(url) if url=="ms-settings:regionlanguage")));
             assert!(!state.spots.iter().any(|s| matches!(s.act, Act::Tray(0))));
             assert!(state.spots.iter().all(|s| s.r.x >= -0.1 && s.r.right() <= status.w + 0.1));
             let buttons = &screen.surface(Slot::Bar(Island::Apps)).unwrap().page.out.spots;

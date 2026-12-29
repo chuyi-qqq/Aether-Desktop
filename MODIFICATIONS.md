@@ -1,6 +1,20 @@
-# Aether Desktop 0.4.9-rc.1 修改说明
+# Aether Desktop 0.5.0-preview.1 修改说明
 
-Aether Desktop contributors 于 2026-12-27 至 2026-12-28 修改 [fursonek / Smooth 0.6.0](https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f)。保留上游许可和原作者信息，详见[来源与致谢](CREDITS.md)。
+Aether Desktop contributors 于 2026-12-27 至 2026-12-30 修改 [fursonek / Smooth 0.6.0](https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f)。保留上游许可和原作者信息，详见[来源与致谢](CREDITS.md)。
+
+## 0.5.0-preview.1 · 2026-12-30，本地输入法修复
+
+- 单击 Dock 输入法按钮显示 Windows 已启用的输入法和键盘。按完整配置标识选择同语言输入法，独立显示中英文模式并保留中键轮换、右键设置。补充窄屏、滚动列表、当前选择标记、读屏名称及焦点恢复。
+- 使用现有 windows 依赖的 TextServices 功能。后台线程按需刷新选项，切换前确认前台窗口，切换后复核布局或输入法标识。新增隐藏跨线程测试和 Dock 点击检查。
+- 开始菜单只在需要非 ASCII 首字分组时创建 Windows 排序服务，避免纯英文样本提前初始化该服务。
+
+## 0.5.0-preview.1 · 2026-12-29，开发预览
+
+- 布局首页增加常用设置状态与入口，导航、搜索和开始面板共用定位信息。搜索支持键盘选择、保留返回位置和未开启功能的上级开关提示。调整快捷面板、媒体页、右键菜单及恢复预设确认。
+- Shell 的安装及启动逻辑只在正常启动成功后接续相同项目较低版本的启动命令。保持原启动项名，不写入 Windows 禁用状态。试用、自启动、测试、自定义数据目录均不自动迁移。
+- Dock 增加输入法模式读取、前台校验、中英切换和 Windows 输入法轮换。只询问模式位，不读取输入内容。保留独立 Arke 与 Argus 路由。
+- 媒体服务区分系统进度与观察切歌后的估算。增加本地 LRC、单行、双行、增强 LRC 的逐字合成动画。用户可选择通过同名参考音频的频谱变化自动定位。未增加网络服务、第三方编解码器或新的 Cargo 包。
+- 修改 core 配置、platform 音频及媒体会话、shell 的状态、任务、动作、设置、菜单、绘制、交互和测试。继续使用原生 Rust、Win32、DirectWrite、Direct2D、Windows Composition。详见[使用与限制](PREVIEW.md)。
 
 ## 0.4.9-rc.1 · 2026-12-28
 

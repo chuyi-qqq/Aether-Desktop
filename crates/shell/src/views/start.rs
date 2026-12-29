@@ -61,7 +61,8 @@ fn is_action(app: &smooth_platform::apps::App) -> bool {
 
 pub fn groups(apps: &[smooth_platform::apps::App]) -> Vec<(char, Vec<usize>)> {
     use windows::{core::HSTRING, Globalization::Collation::CharacterGroupings};
-    let collator = CharacterGroupings::Create(&HSTRING::from("zh-Hans-CN")).or_else(|_| CharacterGroupings::new()).ok();
+    // ASCII initials are already known and do not need the WinRT collation service.
+    let collator = std::cell::LazyCell::new(|| CharacterGroupings::Create(&HSTRING::from("zh-Hans-CN")).or_else(|_| CharacterGroupings::new()).ok());
     let mut groups = std::collections::BTreeMap::<char, Vec<usize>>::new();
     let mut seen = std::collections::HashSet::new();
     for (i, app) in apps.iter().enumerate() {

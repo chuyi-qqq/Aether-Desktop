@@ -42,6 +42,21 @@ pub fn run(args: &[String]) -> Result<()> {
             st.code = None;
             st.weather = None;
         }
+        if let Some(query) = val("settings-query") {
+            st.drafts.insert(Field::SettingsSearch, TextBox::new(query));
+        }
+        if has("lrc-demo") {
+            st.cfg.home.media = true;
+            st.cfg.home.lyrics = true;
+            st.cfg.home.lyrics_two_lines = !has("single");
+            st.indicator = crate::indicator::Snapshot::demo();
+            st.lyrics.accept(0, crate::lyrics::parse("[00:00]<00:00>当前歌词<00:25> · 逐字预览\n[00:30]下一句 · 双行显示"));
+            if let Some(t) = &mut st.track {
+                t.position = 1.;
+                t.duration = 60.;
+                t.at = Instant::now();
+            }
+        }
         if has("dual") {
             st.cfg.preset(smooth_core::config::Desktop::Dawn);
             st.pal = Palette::new(false, st.accent, st.cfg.look.tint);
@@ -233,6 +248,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "weather" => What::Weather,
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
+        "menu-input" => {
+            st.indicator = crate::indicator::Snapshot::demo();
+            What::Menu(Menu::Input)
+        }
         "menu-language" => What::Menu(Menu::Language),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),
@@ -511,7 +530,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 }
 
 /// A made-up day, so that every view has something to show.
-fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
+pub(crate) fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
     cfg.bar.order = smooth_core::config::Bar::default().order;
@@ -595,6 +614,8 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let tint = smooth_core::color::accent(&cover.rgba());
     st.cover = Some((cover.clone(), Bitmap::new(96, 96, cover.bgra.clone()), tint));
     st.track = Some(os::media::Track {
+        clock: os::media::Clock::System,
+        rate: 1.,
         app: "MSEdge".into(),
         can_toggle: true,
         fallback: false,
@@ -799,7 +820,12 @@ mod control_tests {
             for (q, page) in [
                 ("媒体中心", Some(Page::Home)),
                 ("网易云", Some(Page::Home)),
-                ("同步歌词", None),
+                ("同步歌词", Some(Page::Home)),
+                ("lrc", Some(Page::Home)),
+                ("微信输入法", Some(Page::Bar)),
+                ("中英切换", Some(Page::Bar)),
+                ("开机自启动", Some(Page::General)),
+                ("勿扰", Some(Page::Games)),
                 ("ArKe", Some(Page::Files)),
                 ("Win+E", Some(Page::Files)),
                 ("pulse", None),
@@ -817,7 +843,7 @@ mod control_tests {
                     body.out.settings_hits = ui.out.settings_hits;
                     views::settings::body(&mut body, Page::General);
                     for spot in body.out.spots {
-                        if let Act::FindSetting(p, y) = spot.act {
+                        if let Act::FindSetting(p, y, _) = spot.act {
                             assert!(y >= 0.);
                             seen.push(p);
                         }
@@ -826,7 +852,22 @@ mod control_tests {
                 .unwrap();
                 assert_eq!(seen.first().copied(), page, "query {q}");
             }
-            eprintln!("ten offscreen searches {:?}", start.elapsed());
+            for media in [true, false] {
+                st.cfg.home.media = media;
+                st.cfg.home.lyrics = false;
+                st.settings_index.get_mut().take();
+                st.drafts.insert(Field::SettingsSearch, TextBox::new("逐字"));
+                gfx.offscreen(936, 650, 1., |p| {
+                    let mut ui = Ui::new(p, &st, ctx);
+                    views::settings::draw(&mut ui, Page::General);
+                    let mut body = Ui::new(ui.p, &st, ctx);
+                    body.out.settings_hits = ui.out.settings_hits;
+                    views::settings::body(&mut body, Page::General);
+                    assert_eq!(body.out.spots[0].label, if media { "Dock 歌词" } else { "媒体中心" });
+                })
+                .unwrap();
+            }
+            eprintln!("offscreen searches {:?}", start.elapsed());
             pick(&mut st, "pill-music");
             st.cfg.home.media = true;
             st.timer = None;

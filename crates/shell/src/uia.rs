@@ -487,14 +487,16 @@ fn live_shell_accessibility() -> Result<()> {
             let group = groups.GetElement(i)?;
             let r = group.CurrentBoundingRectangle()?;
             let items = group.FindAll(TreeScope_Children, &cond)?;
-            let mut qq = false;
-            let mut media = false;
+            let mut input = false;
+            let mut recognized = false;
             for j in 0..items.Length()? {
                 let name = items.GetElement(j)?.CurrentName()?.to_string();
-                qq |= name.to_ascii_lowercase().contains("qq");
-                media |= name.contains(" – ");
+                if name.starts_with("切换输入法, ") {
+                    input = true;
+                    recognized = !name.contains("Windows 输入法");
+                }
             }
-            eprintln!("group {i}: {}x{} buttons={} qq={qq} media={media}", r.right - r.left, r.bottom - r.top, items.Length()?);
+            eprintln!("group {i}: {}x{} buttons={} input={input} recognized={recognized}", r.right - r.left, r.bottom - r.top, items.Length()?);
         }
         assert!(groups.Length()? > 0);
     }

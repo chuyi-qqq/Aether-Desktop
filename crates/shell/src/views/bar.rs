@@ -337,7 +337,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, header: bool) {
     let c = f.c;
     let day = Date::of(st.now);
     match i {
-        Island::Pill => return pill(f, st),
+        Island::Pill => return pill(f, st, ctx),
         Island::Performance => return performance(f, st),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
@@ -395,6 +395,27 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, header: bool) {
                 let s = ui.spot(r, "系统托盘", 10.0, Act::Toggle(What::Quick(Quick::Tray)));
                 s.tip = Some("系统托盘 · 右键设置".into());
             });
+            if st.cfg.bar.input_indicator {
+                let input = &st.indicator;
+                let selected = input.selected();
+                let narrow = ctx.w < 920.;
+                f.add(if narrow { 43. } else { 76. }, |ui, r| {
+                    let mut a = r.inset(2., 0.);
+                    let arrow = a.cut_right(14.);
+                    ui.p.icon(g::DOWN, arrow, 9., c.dim);
+                    if !narrow {
+                        let name = selected.map_or("键盘", |p| p.short.as_str());
+                        ui.center(name, a.cut_left(32.), 12., 550, c.text);
+                    }
+                    let badge = a.center(23., 21.);
+                    ui.p.fill(badge, 6., c.text.alpha(0.105));
+                    ui.center(input.mode, badge, if input.mode.len() == 2 { 11. } else { 13. }, 600, c.text);
+                    let s = ui.spot(r, "切换输入法", 9., Act::Open(What::Menu(Menu::Input)));
+                    s.detail = format!("{} · {}", selected.map_or("Windows 输入法", |p| p.name.as_str()), input.mode);
+                    s.tip = Some(format!("{} · 单击选择输入法或中英文 · 中键轮换 · 右键设置", s.detail));
+                    s.alt = Act::Url("ms-settings:regionlanguage".into());
+                });
+            }
             for (apps, icon, tint, label, uri, control) in [
                 (&st.in_use.microphone, g::MIC, c.warn, "麦克风正在使用", "ms-settings:privacy-microphone", Control::Microphone),
                 (&st.in_use.camera, g::CAMERA, c.good, "相机正在使用", "ms-settings:privacy-webcam", Control::Camera),
@@ -745,7 +766,7 @@ pub fn shot_place(st: &State) -> Option<Rect> {
     Some(rect(SHOT_GAP, (height(st) - SHOT_H) / 2.0, w, SHOT_H))
 }
 
-fn pill(f: &mut Flow, st: &State) {
+fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     match st.pill() {
         Pill::Idle => {
@@ -778,13 +799,72 @@ fn pill(f: &mut Flow, st: &State) {
                 }
             });
             f.gap(10.0);
-            let shown = {
+            let lyrics = st.cfg.home.lyrics && st.lyrics.ready();
+            let shown = if lyrics {
+                if ctx.w < 1000. {
+                    126.
+                } else {
+                    190.
+                }
+            } else {
                 let w = f.sh.measure(&t.title, 13., 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.;
                 w.clamp(78.0, if f.h < 43. { 126.0 } else { 152.0 })
             };
             f.add(shown, |ui, r| {
+                if lyrics {
+                    if let Some(frame) = st.lyrics.display(t) {
+                        let two = st.cfg.home.lyrics_two_lines;
+                        let mut a = if two { rect(r.x, r.cy() - 17., r.w, 18.) } else { r };
+                        let animate = st.look.animations && t.playing;
+                        let fade = if animate && frame.highlight.is_none() { frame.fade } else { 1. };
+                        a.y += (1. - fade) * 2.;
+                        let style = Ui::style(13., 600, c.dim.mix(c.text, fade), Align::Left);
+                        if let Some(prefix) = frame.highlight {
+                            let finish = ui.p.measure(prefix, 13., 600);
+                            let width = if st.look.animations {
+                                let start = ui.p.measure(frame.before, 13., 600);
+                                start + (finish - start) * frame.progress
+                            } else {
+                                finish
+                            };
+                            let full = ui.p.measure(frame.text, 13., 600);
+                            if ui.composite && animate && full < 2600. {
+                                ui.out.sweep = Some(crate::surface::Sweep {
+                                    area: a,
+                                    text: frame.text.into(),
+                                    full: full + 4.,
+                                    width,
+                                    finish,
+                                    ms: (frame.remaining_ms as f64 / t.rate) as u64,
+                                    style,
+                                    dim: c.dim,
+                                    fade: frame.fade,
+                                });
+                            } else {
+                                let shift = (width - a.w * 0.8).clamp(0., (full - a.w + 2.).max(0.));
+                                let row = rect(a.x - shift, a.y, full + 4., a.h);
+                                ui.p.clip(a);
+                                ui.text(frame.text, row, 13., 600, c.dim);
+                                if width > 0. {
+                                    ui.p.clip(rect(row.x, row.y, width, row.h));
+                                    ui.p.text(frame.text, row, style);
+                                    ui.p.unclip();
+                                }
+                                ui.p.unclip();
+                            }
+                        } else if ui.p.measure(frame.text, 13., 600) > a.w && st.cfg.look.marquee && st.look.animations && t.playing {
+                            ui.out.marquee = Some((a, frame.text.to_owned(), style));
+                        } else {
+                            ui.p.text(frame.text, a, style);
+                        }
+                        if two {
+                            ui.text(frame.next, rect(r.x, r.cy() + 1., r.w, 16.), 11.5, 400, c.dim);
+                        }
+                        return;
+                    }
+                }
                 let full = ui.p.measure(&t.title, 13.0, 600);
-                let sub = t.artist.as_str();
+                let sub = if lyrics && st.lyrics.needs_alignment(t) { "等待切歌或本地校时" } else { t.artist.as_str() };
                 let (title, artist) = if sub.is_empty() { (r, None) } else { (rect(r.x, r.cy() - 17.0, r.w, 18.0), Some(rect(r.x, r.cy() + 1.0, r.w, 16.0))) };
                 let style = Ui::style(13.0, 600, c.text, Align::Left);
                 if full > r.w && st.cfg.look.marquee && st.look.animations && t.playing {

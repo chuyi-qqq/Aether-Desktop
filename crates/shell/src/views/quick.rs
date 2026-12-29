@@ -446,6 +446,10 @@ fn main(ui: &mut Ui, mut a: Rect) {
         ui.p.icon(g::MIC, foot.cut_left(20.0), 14.0, c.warn);
         foot.cut_left(6.0);
         ui.text(&tr("{} is listening").replace("{}", &st.app_name(m)), foot, 12.5, 400, c.dim);
+    } else if foot.w >= 104. {
+        let b = ui.button(foot.cut_left(104.), Some(g::HEADPHONES), "媒体与歌词", Kind::Quiet, Act::Open(What::Settings(Page::Home)));
+        b.alt = Control::Media.menu();
+        b.tip = Some("查看歌词同步状态 · 右键打开媒体菜单".into());
     }
 }
 

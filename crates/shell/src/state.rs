@@ -68,6 +68,7 @@ pub enum Menu {
     Power,
     /// The languages to choose from.
     Language,
+    Input,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
@@ -75,6 +76,7 @@ pub enum Menu {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Confirm {
+    RestoreLayout,
     Power(Session),
     EndTask(String),
     TrayProcess(u32, String),
@@ -216,7 +218,8 @@ pub enum Act {
     Open(What),
     Toggle(What),
     JumpStart(f32),
-    FindSetting(Page, f32),
+    FindSetting(Page, f32, usize),
+    BackToSearch,
     ClearSettingsSearch,
     ViewCodex,
     Close,
@@ -240,6 +243,8 @@ pub enum Act {
     CloseWindow(isize),
     Minimize(isize, u32),
     ShellFile(String),
+    Lyrics(crate::lyrics::Command),
+    Input(crate::indicator::Action),
     Media(os::media::Cmd),
     Timer(i64),
     Focus,
@@ -395,6 +400,8 @@ pub struct State {
     pub icons: RefCell<HashMap<String, Option<Rc<Bitmap>>>>,
     pub wanted: RefCell<HashSet<String>>,
 
+    pub lyrics: crate::lyrics::Lyrics,
+    pub indicator: crate::indicator::Snapshot,
     pub track: Option<os::media::Track>,
     pub players: Vec<os::media::Player>,
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
@@ -443,6 +450,8 @@ pub struct State {
     pub day: Date,
     pub month: bool,
     pub setting_target: Option<f32>,
+    pub settings_selected: usize,
+    pub search_return: Option<(Page, String, usize)>,
     pub settings_index: RefCell<Option<crate::views::settings::Catalog>>,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
@@ -522,6 +531,8 @@ impl State {
             shortcuts: vec![],
             icons: Default::default(),
             wanted: Default::default(),
+            lyrics: Default::default(),
+            indicator: Default::default(),
             track: None,
             players: vec![],
             cover: None,
@@ -565,6 +576,8 @@ impl State {
             day: Date::of(now),
             month: false,
             setting_target: None,
+            settings_selected: 0,
+            search_return: None,
             settings_index: Default::default(),
             drafts: Default::default(),
             field: None,

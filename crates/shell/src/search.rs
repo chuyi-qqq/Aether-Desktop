@@ -146,6 +146,11 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(hit(name, smooth_core::APP, IconRef::Glyph(glyph), tr("Command"), crate::aether::target(page), s + 25));
         }
     }
+    for (name, glyph, page, aliases) in crate::aether::SHORTCUTS {
+        if let Some(score) = search::score(q, name).or_else(|| aliases.split_whitespace().any(|word| word.eq_ignore_ascii_case(q)).then_some(95)) {
+            v.push(hit(name, smooth_core::APP, IconRef::Glyph(glyph), tr("Settings"), Act::Open(What::Settings(page)), score));
+        }
+    }
     for (name, glyph, act) in commands {
         if name == "Weather" && st.weather.is_none() {
             continue;
@@ -256,6 +261,13 @@ mod tests {
         assert!(all.len() > 300);
         let missing: Vec<_> = all.iter().filter(|t| !smooth_core::i18n::known(t)).collect();
         assert!(missing.is_empty(), "{missing:?}");
+    }
+    #[test]
+    fn local_settings_shortcuts_open_panels_without_changing_settings() {
+        let st = state();
+        for (q, expected) in [("lrc", Page::Home), ("微信输入法", Page::Bar), ("游戏免打扰", Page::Games), ("开机自启动", Page::General)] {
+            assert!(results(&st, q).iter().any(|h| matches!(h.act, Act::Open(What::Settings(p)) if p == expected)), "{q}");
+        }
     }
     #[test]
     fn the_web_is_always_an_option() {

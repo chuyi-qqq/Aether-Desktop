@@ -1,6 +1,6 @@
 # Aether Desktop · 来源与致谢
 
-Aether Desktop 0.4.9-rc.1 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
+Aether Desktop 0.5.0-preview.1 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
 
 ## 实际沿用的源码
 
@@ -19,6 +19,13 @@ Aether Desktop 0.4.9-rc.1 是 Windows 11 桌面项目 [Smooth](https://github.co
 - 感谢 [MyDockFinder 常见问题指南](https://steamcommunity.com/sharedfiles/filedetails/?id=3420462868) 和 [mydockfinder / GitHub 讨论 #882](https://github.com/mydockfinder/mydockfinder-for-Win10-Win11/issues/882) 对桌面歌词联动的说明，以及 [ANYNC / TaskbarLyrics](https://github.com/ANYNC/TaskbarLyrics) 对网易云时间轴限制的记录。仅参考交互与兼容性说明。旧版 Aether 的窗口匹配、隐藏与恢复、歌词画面裁剪及本地估时自行实现，未复制这两个项目的代码。
 - [liburce0412-alt / PrismGlass](https://github.com/liburce0412-alt/prismglass-desktop#dock-歌词效果) 提供歌词胶囊、柔和换行和专辑取色的设计参考。[TixXin / Fuyu](https://github.com/TixXin/Fuyu/blob/main/docs/investigations/features/lyrics-sync.md) 提供网易云时间轴误差的故障分析。[JudeKwong / WinIslands](https://github.com/JudeKwong/WinIslands) 提供收起态歌词呈现参考。未复制这些项目的图像、音乐和歌词。
 
+## Dock 歌词与输入法
+
+- 感谢 [Yourkaikai / Melos](https://github.com/Yourkaikai/Melos)（GPL-3.0-or-later）和 [ChissaQAQ / TaskbarLyrics](https://github.com/ChissaQAQ/TaskbarLyrics)（MIT）。参考了胶囊中的逐字擦亮、第二行预览、系统媒体事件和动画组织方式。没有移植播放器进程读取、联网搜词、账号逻辑或项目代码。
+- 感谢 [YUCLing / netease-watcher](https://github.com/YUCLing/netease-watcher) 与 [Widdit / now-playing-service 讨论 #39](https://github.com/Widdit/now-playing-service/issues/39) 记录最小化和跳转问题。感谢 [pu-007 / im-select-ahk.nvim](https://github.com/pu-007/im-select-ahk.nvim) 和 [abgox / InputTip](https://github.com/abgox/InputTip) 社区的 Windows 输入法兼容性资料。
+- 输入法枚举和切换参考 Microsoft [Text Services Framework](https://learn.microsoft.com/windows/win32/api/msctf/nn-msctf-itfinputprocessorprofilemgr) 与 [ActivateProfile](https://learn.microsoft.com/windows/win32/api/msctf/nf-msctf-itfinputprocessorprofilemgr-activateprofile) 文档，以及 [Rime / Weasel 社区关于 WM_IME_CONTROL 兼容性的讨论](https://github.com/rime/weasel/issues/1371)。由本项目使用 Rust 实现，未引入外部切换程序或输入法代码。
+- 本地参考音频由 Windows [Media Foundation Source Reader](https://learn.microsoft.com/windows/win32/medfound/processing-media-data-with-the-source-reader) 解码，位置比对和合成动画由本项目实现。所有测试文本和噪声样本仅用于功能检查。未打包第三方歌曲、歌词或上述应用程序。
+
 ## 交互与视觉参考
 
 | 项目 | 参考内容 |
@@ -30,7 +37,7 @@ Aether Desktop 0.4.9-rc.1 是 Windows 11 桌面项目 [Smooth](https://github.co
 | [Microsoft / WindowsCompositionSamples](https://github.com/microsoft/WindowsCompositionSamples/tree/master/Samples/SceneGraph/SampleGalleryApp/Samples/SpringyImage) | 系统合成器上的缓动与弹簧示例，另见 [Windows 动效时序](https://learn.microsoft.com/windows/apps/design/motion/timing-and-easing) |
 | [Microsoft / Windows-universal-samples](https://github.com/microsoft/Windows-universal-samples/tree/main/Samples/LinguisticServices) | 系统语言分组服务，另见 [CharacterGroupings](https://learn.microsoft.com/uwp/api/windows.globalization.collation.charactergroupings) |
 | [zhongyang219 / TrafficMonitor](https://github.com/zhongyang219/TrafficMonitor) | 底栏精简指标与独立性能窗口的分工 |
-| [wocwang / cortico-world-netease-companion](https://github.com/wocwang/cortico-world-netease-companion)、[ChissaQAQ / TaskbarLyrics](https://github.com/ChissaQAQ/TaskbarLyrics)、[Tianyu199509 / DeskBox 及问题反馈者](https://github.com/Tianyu199509/DeskBox/issues/353) | 网易云系统媒体会话的兼容性、窗口标题回退和歌词显示方式。本版仅保留媒体识别和播放控制 |
+| [wocwang / cortico-world-netease-companion](https://github.com/wocwang/cortico-world-netease-companion)、[ChissaQAQ / TaskbarLyrics](https://github.com/ChissaQAQ/TaskbarLyrics)、[Tianyu199509 / DeskBox 及问题反馈者](https://github.com/Tianyu199509/DeskBox/issues/353) | 网易云系统媒体会话的兼容性、窗口标题回退和歌词显示方式。0.5 预览版另支持用户提供的本地歌词 |
 | [Microsoft / Windows-classic-samples](https://github.com/microsoft/Windows-classic-samples) 和 [notify-rs / notify](https://github.com/notify-rs/notify) | [DirectWrite 排版参考](https://github.com/microsoft/Windows-classic-samples/blob/main/Samples/DynamicDPI/cpp/SampleElementTextBlock.cpp)、Shell 交互、目录变更通知及合并连续刷新事件的思路 |
 
 这组项目用于研究交互、布局及系统接口。本版没有打包这些项目的源文件、图标或可执行程序。文件与任务管理改为调用已安装的独立程序。预览中的数据为示例，应用图标通过 Windows 在渲染时提供。相关商标和图标归各自权利人所有。
@@ -42,6 +49,10 @@ Aether Desktop 0.4.9-rc.1 是 Windows 11 桌面项目 [Smooth](https://github.co
 - 文件与设备菜单采用 [IContextMenu](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nn-shobjidl_core-icontextmenu)。各组件跳转到 Windows 的 [设置 URI](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings)。
 - 底栏 GPU 读数参考 [Microsoft DirectX 团队的 GPU 统计口径](https://devblogs.microsoft.com/directx/gpus-in-the-task-manager/)。
 - 播放信息通过 [Windows 系统媒体会话](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager)读取。软件没有附带曲库或歌词库。
+
+## 设置与导航的设计参考
+
+感谢 [Microsoft PowerToys 设置搜索规范](https://github.com/microsoft/PowerToys/blob/main/doc/specs/settings-search.md)、[Microsoft WinUI Gallery](https://github.com/microsoft/WinUI-Gallery) 与 [Files 社区](https://github.com/files-community/Files) 对设置分组、搜索结果路径、键盘导航和搜索索引的公开设计示例。Aether 沿用自身的 Rust 列表、原生绘制与焦点系统，未复制上述项目代码或资源，未添加运行时依赖。
 
 ## 可选接入
 

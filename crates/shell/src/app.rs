@@ -34,6 +34,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
+    Lyric,
+    Indicator,
     Minute,
     Second,
     Stats,
@@ -136,6 +138,7 @@ struct Passing {
 }
 
 pub struct Services {
+    pub indicator: std::sync::mpsc::SyncSender<crate::indicator::Request>,
     pub audio: Sender<audio::Cmd>,
     pub media: Sender<media::Cmd>,
     pub net: Sender<net::Cmd>,
@@ -223,7 +226,8 @@ pub struct App {
     protection: crate::gaming::Protection,
     visible: bool,
     /// The player whose sound moves the bars.
-    listening: Option<String>,
+    listening: Option<(String, bool)>,
+    listen_epoch: u64,
     used: (String, i64),
     /// The last notification shown, and when.
     said: (String, Instant),
@@ -291,6 +295,7 @@ impl App {
 
         st.autostart = crate::install::autostart();
         let to = Services {
+            indicator: crate::indicator::start(link.clone()),
             audio: audio::start(link.post(Msg::Sound)),
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
             net: net::start(link.post(Msg::Net)),
@@ -344,6 +349,7 @@ impl App {
             protection: Default::default(),
             visible: true,
             listening: None,
+            listen_epoch: 0,
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
             failed: 0,
@@ -386,6 +392,12 @@ impl App {
             a.at(t, now);
         }
         a.arrived();
+        if !run.trial && !run.hands_off && !run.startup && std::env::var_os("AETHER_HOME").is_none() {
+            if let Err(error) = crate::install::repair_startup() {
+                a.say("登录启动", &error.message());
+            }
+            a.st.autostart = crate::install::autostart();
+        }
         if first && !run.startup && !run.hands_off && !a.game && !a.protection.background {
             a.refresh(topic::ALL);
             a.open(What::Settings(Page::Desktop), None, None);
@@ -535,7 +547,31 @@ impl App {
     fn on_bar(&self, i: Island) -> bool {
         self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here && s.surface(Slot::Bar(i)).is_some())
     }
+    fn lyric_visible(&self) -> bool {
+        self.st.cfg.home.lyrics
+            && self.st.cfg.home.media
+            && self.visible
+            && !self.game
+            && self.st.pill() == Pill::Media
+            && self.screens.iter().any(|s| s.side == Side::Here && s.surface(Slot::Bar(Island::Pill)).is_some_and(|b| matches!(b.what, What::Island(Island::Pill))))
+    }
+    fn lyric_timer(&mut self) {
+        let delay = if self.lyric_visible() { self.st.track.as_ref().and_then(|t| self.st.lyrics.delay(t, !self.motion.reduced && !self.gaming_quiet())) } else { None };
+        if let Some(ms) = delay {
+            self.after(Tick::Lyric, ms)
+        } else {
+            self.cancel(Tick::Lyric)
+        }
+    }
     fn demand(&mut self) {
+        self.lyric_timer();
+        if self.st.cfg.bar.input_indicator && self.on_bar(Island::Status) && !self.run.hands_off {
+            if !self.waiting(Tick::Indicator) {
+                self.after(Tick::Indicator, 1);
+            }
+        } else {
+            self.cancel(Tick::Indicator);
+        }
         let listen = self.st.cfg.alerts.codex_done && self.visible && !self.run.hands_off && !self.quiet();
         if listen != self.completion_watch.is_some() {
             self.completion_watch = listen.then(|| crate::completion::Watch::start(self.link.clone()));
@@ -592,12 +628,33 @@ impl App {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
         }
-        let dance = self.visible && !self.game && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
-        let player = self.st.track.as_ref().filter(|_| dance).map(|t| t.app.clone());
+        let dance = self.visible && !self.gaming_quiet() && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
+        // A short-lived toast can cover the pill. Stop sampling until it is visible
+        // again, but keep the current track's index so it only has to be decoded once.
+        let compare = self.st.cfg.home.lyrics_match
+            && self.st.cfg.home.lyrics
+            && self.st.cfg.home.media
+            && !self.gaming_quiet()
+            && !self.run.hands_off
+            && self.st.track.as_ref().is_some_and(|t| t.clock != media::Clock::System && t.rate == 1.);
+        let active = compare && playing && !self.st.lyrics.manual() && self.lyric_visible();
+        if active {
+            self.st.lyrics.request_reference(&self.link);
+        } else if !compare {
+            self.st.lyrics.reset_reference();
+        }
+        let matching = active && self.st.lyrics.reference.is_some();
+        let player = self.st.track.as_ref().filter(|_| dance || matching).map(|t| (t.app.clone(), matching));
         if player != self.listening {
             self.listening = player.clone();
-            if let Some(app) = player {
-                audio::listen(app, self.link.post(Msg::Levels));
+            self.listen_epoch += 1;
+            let epoch = self.listen_epoch;
+            if let Some((app, matching)) = player {
+                let sync = self.st.lyrics.reference.clone().filter(|_| matching).map(|reference| {
+                    let link = self.link.clone();
+                    audio::reference::Sync { reference, publish: std::sync::Arc::new(move |hit| link.send(Msg::Matched(epoch, hit))) }
+                });
+                audio::listen(app, self.link.post(Msg::Levels), sync);
             } else {
                 audio::stop_listening();
                 self.st.levels = [0.0; os::audio::BANDS];
@@ -626,11 +683,31 @@ impl App {
                     | Tick::TrayClick
                     | Tick::Land
                     | Tick::Stats
+                    | Tick::Lyric
+                    | Tick::Indicator
             )
         {
             return;
         }
         match t {
+            Tick::Lyric => {
+                if self.lyric_visible() {
+                    // Text alone changed. Do not rebuild every island and accessibility tree per frame.
+                    for s in self.screens.iter_mut().filter(|s| s.side == Side::Here) {
+                        let result = s.with(&self.st, self.motion, Slot::Bar(Island::Pill), |cx, s| if matches!(s.what, What::Island(Island::Pill)) { s.redraw(cx) } else { Ok(()) });
+                        if result.is_some_and(|r| r.is_err()) {
+                            self.dirty |= topic::PILL;
+                        }
+                    }
+                    self.lyric_timer();
+                }
+            }
+            Tick::Indicator => {
+                if self.st.cfg.bar.input_indicator && self.on_bar(Island::Status) && !self.run.hands_off {
+                    let _ = self.to.indicator.try_send(crate::indicator::Request::Read);
+                    self.after(Tick::Indicator, 450);
+                }
+            }
             Tick::Minute => {
                 self.st.now = util::local_now();
                 self.dirty |= topic::CLOCK | topic::AGENDA;
@@ -1069,7 +1146,36 @@ impl App {
                     self.dirty |= topic::VIEW;
                 }
             }
+            Msg::InputFailed(reason) => self.say("输入法", reason),
+            Msg::Indicator(label) => {
+                st.indicator = label;
+                self.dirty |= topic::CLOCK;
+            }
+            Msg::Reference(token, data) => {
+                if st.lyrics.accept_reference(&token, data) {
+                    self.dirty |= topic::MEDIA
+                }
+            }
+            Msg::Matched(epoch, hit) => {
+                if epoch == self.listen_epoch && st.lyrics.matched(hit) {
+                    self.timers.retain(|x| x.0 != Tick::Lyric);
+                    self.dirty |= topic::MEDIA;
+                }
+            }
+            Msg::Lyrics(n, lines) => {
+                if st.lyrics.accept(n, lines) {
+                    self.dirty |= topic::MEDIA | topic::VIEW;
+                }
+            }
             Msg::Track(t) => {
+                if self.game {
+                    return;
+                }
+                st.lyrics.resume();
+                if st.cfg.home.lyrics && st.cfg.home.media {
+                    st.lyrics.track(t.as_ref(), &self.link, false);
+                }
+                self.timers.retain(|x| x.0 != Tick::Lyric);
                 let new = t.as_ref().and_then(|t| t.cover.clone());
                 match new {
                     Some(p) => {
@@ -1644,6 +1750,7 @@ impl App {
         let _ = self.to.media.send(media::Cmd::Quiet(game));
         if game {
             self.st.performance.clear();
+            self.st.lyrics.suspend();
             for s in &mut self.screens {
                 s.vanish(true);
             }
@@ -1865,10 +1972,7 @@ impl App {
         if fresh {
             self.switch_cursor = matches!(what, What::Switcher).then(|| self.pointer());
         }
-        if !fresh && matches!(what, What::Settings(_)) {
-            self.st.drafts.remove(&Field::SettingsSearch);
-            self.st.setting_target = None;
-        }
+        self.reset_settings_search();
         if fresh || was {
             self.prepare(&what);
         }
@@ -1956,8 +2060,6 @@ impl App {
                 self.later(Tick::Stats, 0);
             }
             What::Settings(page) => {
-                self.st.drafts.remove(&Field::SettingsSearch);
-                self.st.setting_target = None;
                 if matches!(page, Page::Files | Page::Tasks | Page::Performance) {
                     self.check_managers();
                 }
@@ -1973,12 +2075,19 @@ impl App {
             _ => {}
         }
     }
+    fn reset_settings_search(&mut self) {
+        self.st.drafts.remove(&Field::SettingsSearch);
+        self.st.settings_selected = 0;
+        self.st.setting_target = None;
+        self.st.search_return = None;
+    }
     /// Close what is open. `back`: return the keyboard to whoever had it.
     pub fn close(&mut self, back: bool) {
         self.clear_tray_menu();
         self.close_menu();
         self.shown.tip = None;
         let Some(p) = self.shown.panel.take() else { return };
+        self.reset_settings_search();
         if p.what == What::Switcher {
             self.clear_switch();
         }
@@ -2009,7 +2118,15 @@ impl App {
         self.st.drafts.remove(&Field::WifiPassword);
     }
     pub fn close_menu(&mut self) {
-        if self.shown.menu.take().is_some() {
+        if let Some(menu) = self.shown.menu.take() {
+            if menu.what == What::Menu(Menu::Input) && !self.run.hands_off {
+                let target = std::mem::take(&mut self.before);
+                if !self.game && target != 0 && wins::exists(target) && self.screens.iter().any(|s| s.input == wins::foreground()) {
+                    unsafe {
+                        let _ = windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow(util::hwnd(target));
+                    }
+                }
+            }
             self.focus = None;
             self.dirty |= topic::VIEW;
         }
@@ -2026,12 +2143,26 @@ impl App {
         self.shown.tip = None;
         self.cancel(Tick::Tip);
         self.focus = None;
+        if what == What::Menu(Menu::Input) {
+            if self.panel().is_some() {
+                // Keep the original app as the return target when coming from another Aether panel.
+                let before = self.before;
+                self.close(false);
+                self.before = before;
+            }
+            if !self.run.hands_off {
+                let _ = self.to.indicator.try_send(crate::indicator::Request::Refresh);
+            }
+        }
         self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0) });
         self.dirty |= topic::VIEW;
         if !self.run.hands_off {
             if let Some(h) = self.screen(monitor).map(|s| s.input) {
-                if wins::foreground() != h {
-                    self.before = wins::foreground();
+                let front = wins::foreground();
+                if front != h {
+                    if !self.screens.iter().any(|s| s.input == front) {
+                        self.before = front;
+                    }
                     win::focus(h);
                 }
             }
@@ -2274,6 +2405,11 @@ impl App {
         }
         self.unsaved.config = true;
         self.later(Tick::Save, 400);
+        if was.home.lyrics != now.home.lyrics || was.home.media != now.home.media {
+            let t = if now.home.lyrics && now.home.media { self.st.track.as_ref() } else { None };
+            self.st.lyrics.track(t, &self.link, true);
+            self.cancel(Tick::Lyric);
+        }
         if was.look != now.look || was.general.language != now.general.language {
             if was.look.font != now.look.font {
                 self.gfx.shared.set_family(&now.look.font);
@@ -2515,7 +2651,19 @@ mod tests {
         let until = Instant::now() + Duration::from_secs(60);
         app.st.cfg.games.step_aside = false;
         app.check_game(wins::foreground());
+        // Exercise both monitor states independently of what happens to be on
+        // the user's desktop while these synthetic pointer events run.
+        app.covered = vec![app.screens[0].m.id];
+        app.reached.clear();
+        app.revealed = None;
+        app.aside();
+        assert!(!app.screens[0].side.shows(Island::Apps));
+        app.covered.clear();
+        app.aside();
+        assert!(app.screens[0].side.shows(Island::Apps));
+        exercise_input_menu(&mut app);
         exercise_drag(&mut app);
+        exercise_settings_search(&mut app);
         app.open(What::Settings(Page::Games), None, None);
         app.refresh(topic::ALL);
         assert!(matches!(app.panel(), Some(What::Settings(Page::Games))));
@@ -2528,7 +2676,10 @@ mod tests {
         app.st.toast = Some(Toast { note: notify::Note { id: 0, app: "test".into(), aumid: String::new(), title: "demo".into(), body: String::new(), at: 0, face: None, link: None }, until });
         app.after(Tick::Switcher, 90);
         app.after(Tick::Reveal, 100);
+        app.after(Tick::Indicator, 50);
+        app.after(Tick::Lyric, 50);
         app.set_game(true);
+        assert!(!app.waiting(Tick::Lyric) && !app.waiting(Tick::Indicator) && app.listening.is_none());
         assert!(app.game && app.quiet() && app.panel().is_none());
         assert!(app.st.completion.is_none() && app.completion_watch.is_none());
         assert!(app.st.volume_until.is_none() && app.st.toast.is_none() && app.st.code.is_none());
@@ -2569,6 +2720,73 @@ mod tests {
         Ok(())
     }
 
+    fn exercise_input_menu(app: &mut App) {
+        use crate::{
+            indicator::{Action, Snapshot},
+            ui::Role,
+            win::Button,
+        };
+        let click = |app: &mut App, slot: Slot, label: &str| {
+            let screen = &app.screens[0];
+            let page = screen.surface(slot).unwrap();
+            let r = page.page.out.spots.iter().find(|s| s.label == label).unwrap().r;
+            let (x, y) = (screen.m.x + ((page.rect.x + r.cx()) * screen.scale).round() as i32, screen.m.y + ((page.rect.y + r.cy()) * screen.scale).round() as i32);
+            let h = screen.input;
+            app.input(Ev::Press(h, Button::Left, x, y));
+            app.input(Ev::Release(h, Button::Left, x, y));
+            app.settle();
+        };
+        app.st.cfg.bar.input_indicator = true;
+        app.st.indicator = Snapshot::demo();
+        for (current, mode, next) in [(0, "中", 1), (1, "英", 2), (2, "EN", 0)] {
+            let choices = app.st.indicator.choices.clone();
+            app.st.indicator.active = Some(choices[current].id);
+            app.st.indicator.mode = mode;
+            app.refresh(topic::ALL);
+            click(app, Slot::Bar(Island::Status), "切换输入法");
+            assert_eq!(app.shown.menu.as_ref().map(|m| &m.what), Some(&What::Menu(Menu::Input)));
+            let spots = &app.screens[0].surface(Slot::Menu).unwrap().page.out.spots;
+            for (i, choice) in choices.iter().enumerate() {
+                let row = spots.iter().find(|s| s.label == choice.name).unwrap();
+                assert_eq!(row.role, Role::Radio(current == i));
+                assert!(matches!(row.act, Act::Input(Action::Select(id)) if id == choice.id));
+            }
+            assert_eq!(spots.iter().any(|s| matches!(s.act, Act::Input(Action::Toggle))), mode != "EN");
+            click(app, Slot::Menu, &choices[next].name);
+            assert!(app.shown.menu.is_none());
+        }
+    }
+
+    fn exercise_settings_search(app: &mut App) {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{VK_DOWN, VK_ESCAPE, VK_RETURN, VK_UP};
+        app.open(What::Settings(Page::Desktop), None, None);
+        app.refresh(topic::ALL);
+        let field = Field::SettingsSearch;
+        app.set_field(Some(field));
+        app.st.drafts.insert(field, TextBox::new("底栏"));
+        app.edited(field);
+        app.refresh(topic::EDIT);
+        let n = app.settings_results().len();
+        assert!(n > 2);
+        app.input(Ev::Key(VK_UP.0));
+        app.refresh(topic::EDIT);
+        assert_eq!(app.st.settings_selected, n - 1);
+        let Act::FindSetting(page, y, _) = app.settings_results()[n - 1].action(n - 1) else { unreachable!() };
+        app.input(Ev::Key(VK_RETURN.0));
+        app.refresh(topic::ALL);
+        assert_eq!(app.panel(), Some(&What::Settings(page)));
+        assert_eq!(app.st.setting_target, Some(y));
+        app.input(Ev::Key(VK_ESCAPE.0));
+        app.refresh(topic::ALL);
+        assert_eq!(app.panel(), Some(&What::Settings(Page::Desktop)));
+        assert_eq!(app.st.draft(field), "底栏");
+        assert_eq!(app.st.settings_selected, n - 1);
+        app.input(Ev::Key(VK_DOWN.0));
+        assert_eq!(app.st.settings_selected, 0);
+        app.input(Ev::Key(VK_ESCAPE.0));
+        assert!(app.st.draft(field).is_empty() && app.st.search_return.is_none());
+        app.close(false);
+    }
     fn exercise_drag(app: &mut App) {
         use crate::win::Button;
         app.close(false);
@@ -2586,9 +2804,16 @@ mod tests {
         for i in [Island::Pill, Island::Apps, Island::Tray, Island::Status] {
             let s = &app.screens[0];
             let r = s.island(i).unwrap();
-            let x = if i == Island::Apps { r.x + 17. } else { r.cx() };
+            let x = if i == Island::Apps {
+                let apps = s.surface(Slot::Bar(i)).unwrap();
+                r.x + apps.page.out.spots.iter().find(|s| matches!(s.act, Act::Toggle(What::Start))).expect("Start drag handle").r.cx()
+            } else {
+                r.cx()
+            };
             let (px, py) = coord(x, r.cy());
             let (tx, ty) = coord(s.ctx.w - 12., r.cy());
+            let (hx, hy) = s.desktop_point(px, py);
+            assert_eq!(s.hit(&app.st, hx, hy).map(|hit| hit.0), Some(Slot::Bar(i)), "{i:?} hit test in {:?}", s.side);
             let before = app.st.cfg.bar.order.clone();
             app.input(Ev::Press(h, Button::Left, px, py));
             app.input(Ev::Move(h, tx, ty));

@@ -365,19 +365,20 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
     });
     tx
 }
+pub mod reference;
 pub const BANDS: usize = 5;
 static LISTENING: AtomicU32 = AtomicU32::new(0);
 
 /// Listen to what `app` plays and report how much each band moves, about 30 times a second. `app` is the name the
 /// player has in the media controls.
 /// Only the levels leave this function; the sound itself is thrown away.
-pub fn listen(app: String, post: Post<[f32; BANDS]>) {
+pub fn listen(app: String, post: Post<[f32; BANDS]>, sync: Option<reference::Sync>) {
     let me = LISTENING.fetch_add(1, Relaxed) + 1;
     crate::util::thread("levels", move || {
         let mut flat = true;
         while LISTENING.load(Relaxed) == me {
             // The output may change or vanish; start over with whatever is there.
-            let _ = capture(me, &app, &post, &mut flat);
+            let _ = capture(me, &app, &post, &mut flat, sync.as_ref());
             if LISTENING.load(Relaxed) != me {
                 break;
             }
@@ -426,7 +427,7 @@ fn rank(app: &str, playing: &[Session], peak: f32, usual: bool) -> (bool, bool, 
 }
 
 const N: usize = 1024;
-fn capture(me: u32, app: &str, post: &Post<[f32; BANDS]>, flat: &mut bool) -> Result<()> {
+fn capture(me: u32, app: &str, post: &Post<[f32; BANDS]>, flat: &mut bool, sync: Option<&reference::Sync>) -> Result<()> {
     unsafe {
         let e = enumerator()?;
         let d = output_of(&e, app)?;
@@ -446,6 +447,7 @@ fn capture(me: u32, app: &str, post: &Post<[f32; BANDS]>, flat: &mut bool) -> Re
         let mut ring = vec![0f32; N];
         let mut at = 0;
         let mut dance = Dance::default();
+        let mut matcher = reference::Matcher::default();
         while LISTENING.load(Relaxed) == me {
             std::thread::sleep(Duration::from_millis(33));
             if LISTENING.load(Relaxed) != me {
@@ -464,7 +466,11 @@ fn capture(me: u32, app: &str, post: &Post<[f32; BANDS]>, flat: &mut bool) -> Re
                 any |= n > 0 && !silent;
                 cap.ReleaseBuffer(n)?;
             }
-            if let Some(levels) = dance.step(if any { bands(&ring, at, rate) } else { [SILENCE; BANDS] }) {
+            let db = if any { bands(&ring, at, rate) } else { [SILENCE; BANDS] };
+            if let Some(sync) = sync {
+                matcher.push(sync, db, std::time::Instant::now());
+            }
+            if let Some(levels) = dance.step(db) {
                 if LISTENING.load(Relaxed) == me {
                     *flat = levels == [0.0; BANDS];
                     post(levels);
@@ -525,8 +531,10 @@ impl Dance {
 
 /// Loudness of five bands in dB, from the last `N` samples.
 fn bands(ring: &[f32], at: usize, rate: f32) -> [f32; BANDS] {
-    let mut re: Vec<f32> = (0..N).map(|i| ring[(at + i) % N] * (0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / N as f32).cos())).collect();
-    let mut im = vec![0f32; N];
+    static WINDOW: std::sync::OnceLock<[f32; N]> = std::sync::OnceLock::new();
+    let w = WINDOW.get_or_init(|| std::array::from_fn(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / N as f32).cos()));
+    let mut re: [f32; N] = std::array::from_fn(|i| ring[(at + i) % N] * w[i]);
+    let mut im = [0f32; N];
     fft(&mut re, &mut im);
     const EDGES: [f32; BANDS + 1] = [50.0, 160.0, 400.0, 1000.0, 3000.0, 10000.0];
     std::array::from_fn(|b| {

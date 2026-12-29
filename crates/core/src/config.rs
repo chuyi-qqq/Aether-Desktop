@@ -204,6 +204,7 @@ pub struct Bar {
     pub desktop: Desktop,
     pub align: DockAlign,
     pub tools: bool,
+    pub input_indicator: bool,
     pub tool_pins: Vec<String>,
     pub usage: bool,
     pub edge: Edge,
@@ -257,6 +258,9 @@ impl Bar {
 #[serde(default)]
 pub struct Home {
     pub media: bool,
+    pub lyrics: bool,
+    pub lyrics_two_lines: bool,
+    pub lyrics_match: bool,
     pub timer: bool,
     pub stash: bool,
     pub todo: bool,
@@ -367,6 +371,7 @@ impl Default for Bar {
             desktop: Desktop::Minimal,
             align: DockAlign::Center,
             tools: true,
+            input_indicator: true,
             tool_pins: Vec::new(),
             usage: false,
             edge: Edge::Bottom,
@@ -391,7 +396,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, todo: true, notifications: false, calendar: true, focus_minutes: 25 }
+        Self { media: true, lyrics: false, lyrics_two_lines: false, lyrics_match: false, timer: true, stash: true, todo: true, notifications: false, calendar: true, focus_minutes: 25 }
     }
 }
 impl Default for WeatherCfg {
@@ -488,6 +493,16 @@ impl Config {
         };
         self.look.style = if desktop == Desktop::Focus { MotionStyle::Calm } else { MotionStyle::Springy };
     }
+    pub fn restore_layout(&mut self) {
+        self.preset(self.bar.desktop);
+        self.bar.order = Bar::default().order;
+        self.bar.align = DockAlign::Center;
+        self.panel_at = None;
+        if !self.bar.tray_pins.is_empty() {
+            let at = self.bar.order.iter().position(|i| *i == Island::Status).unwrap_or(self.bar.order.len());
+            self.bar.order.insert(at, Island::Tray);
+        }
+    }
     pub fn repair(&mut self) {
         self.general.updates = false;
         if self.bar.dual() {
@@ -567,6 +582,19 @@ mod tests {
         assert!(!saved.bar.magnify);
     }
 
+    #[test]
+    fn restoring_layout_keeps_personal_choices() {
+        let mut c = Config::parse("[home]\nlyrics=true\nlyrics_match=true\n[bar]\ninput_indicator=false\ntray_pins=['demo']\n");
+        c.preset(Desktop::Focus);
+        c.bar.align = DockAlign::Right;
+        c.restore_layout();
+        c.restore_layout();
+        assert_eq!(c.bar.desktop, Desktop::Focus);
+        assert_eq!(c.bar.align, DockAlign::Center);
+        assert_eq!(c.bar.tray_pins, ["demo"]);
+        assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
+        assert!(c.home.lyrics && c.home.lyrics_match && !c.bar.input_indicator);
+    }
     #[test]
     fn aether_defaults_and_presets_survive_a_restart() {
         let mut c = Config::default();

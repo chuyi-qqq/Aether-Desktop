@@ -99,9 +99,11 @@ pub fn topics(w: &What) -> u32 {
         What::Menu(Menu::App(_) | Menu::StartApp(_)) => VIEW | APPS,
         What::Menu(Menu::Stash(_)) => VIEW | LISTS,
         What::Menu(Menu::Tray(..) | Menu::Confirm(Confirm::TrayProcess(..))) => VIEW | TRAY,
+        What::Menu(Menu::Input) => VIEW | CLOCK,
         What::Menu(_) => VIEW,
         What::Tip(_) | What::CodexDone => 0,
         What::Settings(Page::GameList) => VIEW | EDIT | APPS,
+        What::Settings(Page::Home) => VIEW | EDIT | ICONS | MEDIA,
         What::Settings(Page::Ai | Page::Connections) => VIEW | EDIT | LIMITS | CLOCK,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS,
     }
@@ -242,6 +244,7 @@ fn complete_menu(ui: &mut Ui, w: &What) {
 /// The scrolled part, if `draw` declared one. The area is as wide as the window onto it.
 pub fn body(ui: &mut Ui, w: &What) {
     match w {
+        What::Menu(Menu::Input) => menu::input_body(ui),
         What::Home => home::body(ui),
         What::Start => start::body(ui),
         What::Clips => clips::body(ui),

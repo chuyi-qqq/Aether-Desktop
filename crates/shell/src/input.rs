@@ -524,6 +524,7 @@ impl App {
                         self.act(act, at);
                     }
                     Button::Middle => match spot.act {
+                        Act::Open(What::Menu(Menu::Input)) => self.act(Act::Input(crate::indicator::Action::Next), at),
                         Act::App(id) if slot == Slot::Bar(Island::Apps) && self.st.cfg.bar.middle_click_closes => self.act(Act::CloseApp(id), at),
                         Act::App(id) => self.act(Act::NewWindow(id), at),
                         Act::Window(w) => self.act(Act::CloseWindow(w), at),
@@ -602,7 +603,10 @@ impl App {
                 if self.st.sound.muted && v > 0.0 {
                     let _ = self.to.audio.send(audio::Cmd::ToggleMute);
                 }
-                (self.st.sound.volume, self.st.sound.muted) = (v, false);
+                self.st.sound.volume = v;
+                if v > 0. {
+                    self.st.sound.muted = false;
+                }
                 let _ = self.to.audio.send(audio::Cmd::Volume(v));
                 self.dirty |= topic::SOUND;
             }
@@ -623,6 +627,7 @@ impl App {
             Slide::Seek => {
                 if let Some(t) = &mut self.st.track {
                     (t.position, t.at) = (t.duration * v as f64, Instant::now());
+                    self.cancel(Tick::Lyric);
                     self.dirty |= topic::MEDIA;
                 }
             }
@@ -888,6 +893,8 @@ impl App {
             }
             Field::SettingsSearch => {
                 self.st.setting_target = None;
+                self.st.settings_selected = 0;
+                self.st.search_return = None;
                 self.reveal = true;
             }
             Field::Town => self.later(Tick::Towns, 350),
@@ -898,6 +905,10 @@ impl App {
     }
 
     // The keyboard.
+
+    pub fn settings_results(&self) -> &[crate::views::settings::Hit] {
+        self.front().and_then(|(n, slot)| self.screens[n].surface(slot)?.page.out.settings_hits.as_deref()).map_or(&[], Vec::as_slice)
+    }
 
     fn key_down(&mut self, k: u16) {
         let k = VIRTUAL_KEY(k);
@@ -911,17 +922,48 @@ impl App {
         }
         let menu = self.shown.menu.is_some();
         let searching = self.panel() == Some(&What::Start) && !self.st.draft(Field::Search).trim().is_empty();
-        match k {
-            VK_F if ctrl && !menu && matches!(self.panel(), Some(What::Settings(_))) => {
-                self.show_focus(None);
-                self.set_field(Some(Field::SettingsSearch));
-                self.key_used = true;
-                return;
+        if !menu {
+            if let Some(&What::Settings(p)) = self.panel() {
+                let field = Field::SettingsSearch;
+                match k {
+                    VK_F if ctrl => {
+                        self.show_focus(None);
+                        self.set_field(Some(field));
+                        self.st.drafts.entry(field).or_default().select_all();
+                        self.dirty |= topic::EDIT;
+                        self.key_used = true;
+                        return;
+                    }
+                    VK_TAB if ctrl => {
+                        self.key_used = true;
+                        return self.open(What::Settings(crate::aether::adjacent(p, shift)), None, None);
+                    }
+                    VK_ESCAPE if !self.st.draft(field).is_empty() => {
+                        self.show_focus(None);
+                        return self.act(Act::ClearSettingsSearch, self.keyboard());
+                    }
+                    VK_ESCAPE if self.st.search_return.is_some() && self.st.field.is_none() => {
+                        return self.act(Act::BackToSearch, self.keyboard());
+                    }
+                    VK_UP | VK_DOWN if self.st.field == Some(field) && self.focus.is_none() => {
+                        let n = self.settings_results().len();
+                        if n > 0 {
+                            let i = self.st.settings_selected.min(n - 1);
+                            self.st.settings_selected = (i + if k == VK_UP { n - 1 } else { 1 }) % n;
+                            self.reveal = true;
+                            self.dirty |= topic::EDIT;
+                        }
+                        return;
+                    }
+                    _ => {}
+                }
             }
+        }
+        match k {
             VK_ESCAPE if menu => return self.close_menu(),
             VK_ESCAPE => {
                 match self.st.field {
-                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::SettingsSearch | Field::Search | Field::Filter | Field::Clips) => {
+                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips) => {
                         self.st.drafts.insert(f, TextBox::default());
                         self.dirty |= topic::EDIT;
                         self.edited(f);

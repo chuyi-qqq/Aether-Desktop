@@ -64,7 +64,7 @@ pub fn draw(ui: &mut Ui) {
     let mut head = a.cut_top(50.0);
     a.cut_top(12.0);
     let set = head.cut_right(36.0);
-    ui.icon_button(set.center(34.0, 34.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Desktop)));
+    ui.icon_button(set.center(34.0, 34.0), g::SETTINGS, "媒体与主页设置", Act::Open(What::Settings(Page::Home)));
     let time = st.clock(minutes(st.now));
     let w = ui.p.measure(&time, 30.0, 600) + 6.0;
     let clock = head.cut_right(w);
@@ -221,6 +221,10 @@ pub(super) fn media(ui: &mut Ui, r: Rect) {
         let w = if keys.w < 224.0 { 42.0 } else { 56.0 };
         ui.text(&countdown(now as i64), keys.cut_left(w), 11.5, 400, c.dim);
         ui.right(&countdown(t.duration as i64), keys.cut_right(w), 11.5, 400, c.dim);
+    } else if st.cfg.home.lyrics {
+        let status = st.lyrics.status(Some(t));
+        ui.text(status, a, 11.5, 500, c.dim);
+        ui.spot(a, status, 6., Act::Open(What::Settings(Page::Home))).alt = Control::Media.menu();
     }
     if t.fallback {
         let hint = "网易云 · 系统媒体信息有限";

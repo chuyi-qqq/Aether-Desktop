@@ -227,7 +227,25 @@ fn controls(st: &State, control: &Control) -> Vec<Option<Item>> {
         Control::Performance => {
             vec![i(g::SPEED, "打开性能监控", Act::Performance(0)), i(g::CPU, "打开任务管理器", crate::aether::target(Page::Tasks)), None, pref(g::SETTINGS, "底栏监控设置", Page::Performance)]
         }
-        Control::Media => vec![pane(g::SPEAKER, "声音输出", Quick::Sound), mixer(), audio(), None, pref(g::HOME, "媒体与主页", Page::Home)],
+        Control::Media => {
+            use crate::lyrics::Command;
+            let mut items = vec![pane(g::SPEAKER, "声音输出", Quick::Sound), mixer(), audio(), None];
+            if st.cfg.home.lyrics && st.cfg.home.media {
+                items.push(i(g::FOLDER, "打开歌词目录", Act::Lyrics(Command::Folder)));
+                items.push(i(g::MORE, "重新读取本地歌词", Act::Lyrics(Command::Reload)));
+                if st.lyrics.ready() {
+                    items.extend([
+                        i(g::CLOCK, "恢复自动同步", Act::Lyrics(Command::Reset)),
+                        i(g::CLOCK, "现在对齐第一句", Act::Lyrics(Command::Align)),
+                        i(g::UP, "歌词提前 0.5 秒", Act::Lyrics(Command::Adjust(500))),
+                        i(g::DOWN, "歌词延后 0.5 秒", Act::Lyrics(Command::Adjust(-500))),
+                    ]);
+                }
+                items.push(None);
+            }
+            items.push(pref(g::HOME, "媒体与主页", Page::Home));
+            items
+        }
     }
 }
 
@@ -250,6 +268,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                     }
                     ("结束进程可能丢失未保存的内容", Act::EndProcess(*pid))
                 }
+                Confirm::RestoreLayout => ("恢复当前预设、排序和窗口位置？", Act::Set(std::rc::Rc::new(smooth_core::config::Config::restore_layout))),
                 Confirm::Clipboard => ("清空剪贴板历史？", Act::StashClear),
                 Confirm::Notes => ("清除当前通知？", Act::NotesClear),
                 Confirm::Power(s) => (
@@ -325,10 +344,13 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v
         }
         Menu::Bar => {
+            let pref = |glyph, label: &str, page| i(glyph, label, Act::Open(What::Settings(page)));
             let mut v = vec![];
             v.extend([
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Desktop))),
-                i(g::APPS, tr("What is on the bar"), Act::Open(What::Settings(Page::Bar))),
+                pref(g::APPS, "底栏与输入法", Page::Bar),
+                pref(g::HEADPHONES, "媒体与歌词", Page::Home),
+                pref(g::SHIELD, "游戏免打扰", Page::Games),
                 None,
                 i(g::FOLDER, "文件管理", crate::aether::target(Page::Files)),
                 i(g::CPU, "任务管理", crate::aether::target(Page::Tasks)),
@@ -338,6 +360,29 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 i(g::CLOSE, tr("Quit"), Act::Quit),
             ]);
             v
+        }
+        Menu::Input => {
+            use crate::indicator::Action;
+            let input = &st.indicator;
+            let mut rows = vec![i(QUESTION, "切换输入法", Act::None)];
+            for choice in input.choices.iter() {
+                let on = Some(choice.id) == input.active;
+                rows.push(i(if on { g::CHECK } else { g::KEYBOARD }, &choice.name, Act::Input(Action::Select(choice.id))));
+            }
+            if !input.choices.is_empty() {
+                rows.push(None)
+            }
+            if matches!(input.mode, "中" | "英" | "简" | "繁") {
+                let label = match input.mode {
+                    "中" => "切换为英文输入",
+                    "英" => "切换为中文输入",
+                    _ => "切换中英文",
+                };
+                rows.push(i(g::GLOBE, label, Act::Input(Action::Toggle)));
+            }
+            rows.push(i(g::RIGHT, "下一输入法    Win + 空格", Act::Input(Action::Next)));
+            rows.push(i(g::SETTINGS, "Windows 语言设置", Act::Url("ms-settings:regionlanguage".into())));
+            rows
         }
         Menu::Language => {
             let now = st.cfg.general.language.as_str();
@@ -402,13 +447,27 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
     let v = items(st, ctx.monitor, m);
     let w = v.iter().flatten().map(|i| sh.measure(&i.label, 13.0, if i.glyph == QUESTION { 600 } else { 400 }, None).0 - if i.glyph == QUESTION { 28.0 } else { 0.0 });
     let w = w.fold(120.0, f32::max).min(320.0);
-    (w.ceil() + 68.0, v.iter().map(|i| if i.is_some() { ROW } else { GAP }).sum::<f32>() + 14.0)
+    let height = rows_height(&v) + 14.;
+    (w.ceil() + 68., if *m == Menu::Input { height.min((ctx.h - 32.).max(80.)) } else { height })
 }
-
+fn rows_height(v: &[Option<Item>]) -> f32 {
+    v.iter().map(|i| if i.is_some() { ROW } else { GAP }).sum()
+}
 pub fn draw(ui: &mut Ui, m: &Menu) {
+    let a = ui.p.area().inset(7., 7.);
+    let rows = items(ui.st, ui.ctx.monitor, m);
+    if *m == Menu::Input && rows_height(&rows) > a.h + 0.5 {
+        ui.out.body = Some((a, rows_height(&rows)));
+        return;
+    }
+    draw_rows(ui, a, rows);
+}
+pub fn input_body(ui: &mut Ui) {
+    draw_rows(ui, ui.p.area(), items(ui.st, ui.ctx.monitor, &Menu::Input))
+}
+fn draw_rows(ui: &mut Ui, mut a: smooth_core::Rect, rows: Vec<Option<Item>>) {
     let c = ui.c;
-    let mut a = ui.p.area().inset(7.0, 7.0);
-    for i in items(ui.st, ui.ctx.monitor, m) {
+    for i in rows {
         let Some(i) = i else {
             let r = a.cut_top(GAP);
             ui.p.fill(rect(r.x + 8.0, r.cy() - 0.5, r.w - 16.0, 1.0), 0.0, c.line);
@@ -419,12 +478,27 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
             ui.text(&i.label, r.inset(11.0, 0.0), 13.0, 600, c.text);
             continue;
         }
-        ui.spot(r, &i.label, 11.0, i.act).alt = Act::None;
+        let profile = matches!(i.act, Act::Input(crate::indicator::Action::Select(_)));
+        let on = profile && i.glyph == g::CHECK;
+        if on {
+            ui.p.fill(r, 11., c.accent.alpha(0.14));
+        }
+        let spot = ui.spot(r, &i.label, 11., i.act);
+        spot.alt = Act::None;
+        if profile {
+            spot.role = Role::Radio(on)
+        }
         let mut q = r.inset(11.0, 0.0);
-        let col = if i.bad { c.bad } else { c.text };
+        let col = if i.bad {
+            c.bad
+        } else if on {
+            c.accent
+        } else {
+            c.text
+        };
         let place = q.cut_left(16.0);
         if i.glyph != NONE {
-            ui.p.icon(i.glyph, place, 14.0, if i.bad { c.bad } else { c.dim });
+            ui.p.icon(i.glyph, place, 14.0, if i.bad || on { col } else { c.dim });
         }
         q.cut_left(12.0);
         ui.text(&i.label, q, 13.0, 400, col);

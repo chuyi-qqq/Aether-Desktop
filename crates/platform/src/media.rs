@@ -13,8 +13,17 @@ use windows::Storage::Streams::*;
 type Session = GlobalSystemMediaTransportControlsSession;
 type Manager = GlobalSystemMediaTransportControlsSessionManager;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clock {
+    Missing,
+    System,
+    Estimated,
+}
+
 #[derive(Clone, Debug)]
 pub struct Track {
+    pub clock: Clock,
+    pub rate: f64,
     pub app: String,
     pub title: String,
     pub artist: String,
@@ -33,9 +42,39 @@ pub struct Track {
     pub sources: usize,
 }
 impl Track {
+    fn at_time(&self, at: Instant) -> f64 {
+        let p = self.position + if self.playing { at.saturating_duration_since(self.at).as_secs_f64() * self.rate } else { 0. };
+        if self.duration > 0. {
+            p.min(self.duration)
+        } else if self.clock != Clock::Missing {
+            p
+        } else {
+            0.
+        }
+    }
     pub fn now(&self) -> f64 {
-        let p = self.position + if self.playing { self.at.elapsed().as_secs_f64() } else { 0. };
-        p.min(self.duration)
+        self.at_time(Instant::now())
+    }
+
+    // A real metadata transition is an approximate origin. Attaching to an existing
+    // session, reloading art and returning from a game are not song starts.
+    fn follow(&mut self, previous: Option<&Track>, event: Instant, song_event: bool) {
+        if self.clock != Clock::Missing || !cloud(&self.app) || self.fallback {
+            return;
+        }
+        let Some(old) = previous.filter(|old| old.app == self.app && !old.fallback) else { return };
+        if self.title != old.title {
+            if !song_event || !self.playing || !old.playing {
+                return;
+            }
+            self.position = 0.;
+        } else if old.clock != Clock::Missing && self.artist == old.artist {
+            self.position = old.at_time(event);
+        } else {
+            return;
+        }
+        self.clock = Clock::Estimated;
+        self.at = event;
     }
 }
 impl PartialEq for Track {
@@ -45,11 +84,13 @@ impl PartialEq for Track {
             (a, b) => a.is_none() && b.is_none(),
         };
         same_cover
+            && self.clock == o.clock
+            && self.rate == o.rate
             && self.can_toggle == o.can_toggle
             && self.fallback == o.fallback
             && (&self.app, &self.title, &self.artist, self.playing, self.duration, self.can_next, self.can_prev, self.can_seek, self.sources)
                 == (&o.app, &o.title, &o.artist, o.playing, o.duration, o.can_next, o.can_prev, o.can_seek, o.sources)
-            && (self.duration == 0. || (self.now() - o.now()).abs() < 1.5)
+            && (self.clock == Clock::Missing || (self.now() - o.now()).abs() < 0.20)
     }
 }
 
@@ -209,24 +250,31 @@ fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), sources: usiz
     let clock = |v: Option<windows::Foundation::TimeSpan>| v.map_or(0., |v| v.Duration as f64 / TICKS);
     let start = clock(t.as_ref().and_then(|p| p.StartTime().ok()));
     let pos = t.as_ref().and_then(|p| p.Position().ok());
-    let end = if pos.is_some() { clock(t.as_ref().and_then(|p| p.EndTime().ok())) - start } else { 0. };
+    let max = clock(t.as_ref().and_then(|p| p.MaxSeekTime().ok()));
+    let end = clock(t.as_ref().and_then(|p| p.EndTime().ok()));
+    let raw = clock(pos) - start;
+    let duration = if pos.is_some() { (if end > start { end } else { max } - start).max(0.) } else { 0. };
+    let valid = pos.is_some() && raw >= 0. && (duration > 0. && raw <= duration || duration == 0. && raw > 0.);
+    let rate = i.PlaybackRate().and_then(|r| r.Value()).ok().filter(|r| r.is_finite() && (0.1..=8.).contains(r)).unwrap_or(1.);
     let stamp = t.as_ref().and_then(|p| p.LastUpdatedTime().ok()).map_or(0., |v| v.UniversalTime as f64 / TICKS - 11_644_473_600.0);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
-    let age = if playing && stamp > 1e9 && end > 0. { (now - stamp).clamp(0.0, 6.0 * 3600.0) } else { 0.0 };
+    let age = if playing && valid && (0.0..=21600.0).contains(&(now - stamp)) { (now - stamp) * rate } else { 0.0 };
     Ok(Track {
+        clock: if valid { Clock::System } else { Clock::Missing },
+        rate,
         app: s.SourceAppUserModelId()?.to_string(),
         title: song.0.clone(),
         artist: song.1.clone(),
         cover: song.2.clone(),
         playing,
-        position: (clock(pos) - start + age).clamp(0., end.max(0.)),
-        duration: end.max(0.0),
+        position: if valid { raw + age } else { 0. },
+        duration: if valid { duration } else { 0. },
         at: Instant::now(),
         can_toggle: c.IsPlayPauseToggleEnabled().unwrap_or(false) || if playing { c.IsPauseEnabled().unwrap_or(false) } else { c.IsPlayEnabled().unwrap_or(false) },
         fallback: false,
         can_next: c.IsNextEnabled().unwrap_or(false),
         can_prev: c.IsPreviousEnabled().unwrap_or(false),
-        can_seek: c.IsPlaybackPositionEnabled().unwrap_or(false) && end > 0.0,
+        can_seek: c.IsPlaybackPositionEnabled().unwrap_or(false) && valid && duration > 0. && start == 0.,
         sources,
     })
 }
@@ -281,6 +329,8 @@ fn cloud_fallback() -> Option<Track> {
     let app = crate::audio::netease_output()?;
     let (title, artist) = cloud_title(&app).unwrap_or_else(|| ("网易云音乐".into(), "音频活动中 · 未提供曲名".into()));
     Some(Track {
+        clock: Clock::Missing,
+        rate: 1.,
         app,
         title,
         artist,
@@ -352,12 +402,17 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
         let mut sequence = 0;
         let mut all: Vec<Session> = vec![];
         loop {
+            let event = Instant::now();
+            let mut continuous = watch.is_some();
             if let Cmd::Quiet(inactive) = cmd {
                 if quiet && !inactive {
                     song = Default::default();
                     probed = None;
                     fallback = None;
                     watch = None;
+                    continuous = false;
+                    last = None;
+                    post(None);
                 }
                 quiet = inactive;
                 cmd = Cmd::Refresh;
@@ -416,6 +471,7 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                 let chosen = pick(&all, &mut picked, manager.as_ref().and_then(|m| m.GetCurrentSession().ok()));
                 let same = matches!((&watch,&chosen),(Some(w),Some(c)) if w.session==*c);
                 if !same {
+                    continuous = false;
                     song = Default::default();
                     watch = chosen.and_then(|c| Watch::new(c, &own).ok());
                     if watch.is_some() {
@@ -456,6 +512,11 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                 song = Default::default();
             }
             let mut now = watch.as_ref().and_then(|w| read(&w.session, &song, all.len()).ok()).filter(|t| !t.title.trim().is_empty());
+            if continuous {
+                if let Some(t) = &mut now {
+                    t.follow(last.as_ref(), event, cmd == Cmd::Song);
+                }
+            }
             let prefer = now.as_ref().is_none_or(|t| !t.playing && picked.is_none() && !cloud(&t.app));
             if prefer {
                 if probed.is_none_or(|t| t.elapsed() >= Duration::from_millis(1400)) {
@@ -495,6 +556,129 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
 mod tests {
     use super::*;
     #[test]
+    #[ignore = "read-only progress control enumeration for CloudMusic, no window text"]
+    fn cloud_controls() -> Result<()> {
+        use windows::Win32::{
+            System::{Com::*, Variant::VARIANT},
+            UI::{Accessibility::*, WindowsAndMessaging::*},
+        };
+        unsafe {
+            CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
+            let api: IUIAutomation2 = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
+            api.SetConnectionTimeout(300)?;
+            api.SetTransactionTimeout(300)?;
+            let path = crate::audio::netease_output().expect("active player");
+            for hwnd in cloud_windows(&path) {
+                if !IsIconic(hwnd).as_bool() && !IsWindowVisible(hwnd).as_bool() {
+                    continue;
+                }
+                let mut child = hwnd;
+                for class in [w!("CefBrowserWindow"), w!("Chrome_WidgetWin_0")] {
+                    if let Ok(c) = FindWindowExW(Some(child), None, class, None) {
+                        child = c
+                    }
+                }
+                for i in 0..3 {
+                    if i > 0 {
+                        std::thread::sleep(Duration::from_millis(1400))
+                    }
+                    for win in [hwnd, child] {
+                        let start = Instant::now();
+                        let mut ptr = std::ptr::null_mut();
+                        if AccessibleObjectFromWindow(win, OBJID_CLIENT.0 as u32, &IAccessible::IID, &mut ptr).is_ok() && !ptr.is_null() {
+                            let msaa = IAccessible::from_raw(ptr);
+                            eprintln!("MSAA children={:?}", msaa.accChildCount());
+                        }
+                        let root = api.ElementFromHandle(win)?;
+                        let mut result = Vec::new();
+                        for id in [UIA_SliderControlTypeId, UIA_ProgressBarControlTypeId, UIA_TextControlTypeId] {
+                            let c = api.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(id.0))?;
+                            let a = root.FindAll(TreeScope_Descendants, &c)?;
+                            result.push(a.Length()?);
+                        }
+                        eprintln!("is_child={} sliders/bars/labels={result:?} elapsed={:?}", win != hwnd, start.elapsed());
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+    #[test]
+    #[ignore = "read-only, follows live NetEase song boundaries without logging content"]
+    fn cloud_transition() {
+        let (tx, rx) = channel();
+        let _watch = start(
+            Arc::new(move |t| {
+                let _ = tx.send(t);
+            }),
+            Arc::new(|_| {}),
+        );
+        let deadline = Instant::now() + Duration::from_secs(410);
+        let mut initial = None;
+        while let Ok(Some(t)) = rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            if !cloud(&t.app) {
+                break;
+            }
+            let changed = initial.as_ref().is_some_and(|v| v != &t.title);
+            eprintln!("playing={} source={:?} changed={changed}", t.playing, t.clock);
+            if initial.is_none() {
+                initial = Some(t.title.clone())
+            }
+            if changed && t.playing && t.clock != Clock::Missing {
+                let p = t.now();
+                std::thread::sleep(Duration::from_millis(1300));
+                let q = t.now();
+                eprintln!("advance_ms={:.0} first_sample_ms={:.0}", (q - p) * 1000., p * 1000.);
+                assert!(q > p);
+                return;
+            }
+        }
+        panic!("No timed song transition observed within probe window")
+    }
+    #[test]
+    fn track_clock() {
+        let at = Instant::now();
+        let song = Track {
+            clock: Clock::Missing,
+            rate: 1.,
+            app: "CloudMusic".into(),
+            artist: "test".into(),
+            title: "a".into(),
+            cover: None,
+            playing: true,
+            position: 0.,
+            duration: 0.,
+            at,
+            can_toggle: false,
+            fallback: false,
+            can_next: false,
+            can_prev: false,
+            can_seek: false,
+            sources: 1,
+        };
+        let mut next = song.clone();
+        next.follow(Some(&song), at, true);
+        assert_eq!(next.clock, Clock::Missing);
+        next.title = "b".into();
+        next.follow(Some(&song), at, false);
+        assert_eq!(next.clock, Clock::Missing);
+        next.follow(Some(&song), at, true);
+        assert_eq!(next.clock, Clock::Estimated);
+        let blank = Track { title: "b".into(), ..song.clone() };
+        let mut paused = Track { playing: false, ..blank.clone() };
+        paused.follow(Some(&next), at + Duration::from_secs(3), false);
+        assert_eq!(paused.at_time(at + Duration::from_secs(30)), 3.);
+        let mut resumed = blank.clone();
+        resumed.follow(Some(&paused), at + Duration::from_secs(30), false);
+        assert_eq!(resumed.at_time(at + Duration::from_secs(32)), 5.);
+        let mut exact = Track { clock: Clock::System, position: 34., duration: 60., rate: 1.5, ..blank.clone() };
+        exact.follow(Some(&resumed), at, false);
+        assert_eq!(exact.at_time(at + Duration::from_secs(2)), 37.);
+        let mut fresh = blank;
+        fresh.follow(None, at, true);
+        assert_eq!(fresh.clock, Clock::Missing);
+    }
+    #[test]
     fn title_formats() {
         for name in ["网易云音乐", "网易云音乐 - 首页", "歌单 - 网易云音乐", ""] {
             assert!(window_song(name).is_none());
@@ -524,6 +708,20 @@ mod tests {
             let title = active.as_deref().and_then(cloud_title).is_some();
             let m = Manager::RequestAsync().and_then(|a| a.join()).ok();
             let list: Vec<_> = m.as_ref().and_then(|m| m.GetSessions().ok()).map(|s| s.into_iter().collect()).unwrap_or_default();
+            for session in list.iter().filter(|s| cloud(&name(s))) {
+                if let Ok(t) = session.GetTimelineProperties() {
+                    let fields = [t.StartTime(), t.Position(), t.EndTime(), t.MinSeekTime(), t.MaxSeekTime()].map(|v| v.ok().map(|t| t.Duration / 10_000));
+                    let age = t.LastUpdatedTime().ok().and_then(|v| {
+                        let stamp = v.UniversalTime / 10_000 - 11_644_473_600_000;
+                        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as i64;
+                        (stamp > 0).then_some(now - stamp)
+                    });
+                    eprintln!("cloud timeline ms={fields:?} update_age_ms={age:?}");
+                }
+                let windows = crate::audio::netease_output().as_deref().map(cloud_windows).unwrap_or_default();
+                let iconic = windows.iter().any(|w| unsafe { windows::Win32::UI::WindowsAndMessaging::IsIconic(*w).as_bool() });
+                eprintln!("cloud windows={} minimized={iconic}", windows.len());
+            }
             let _ = done.send((active.is_some(), title, m.is_some(), list.len(), list.iter().any(|s| cloud(&name(s)))));
         });
         if let Ok((active, caption, gs, count, cloud_session)) = rx2.recv_timeout(Duration::from_secs(5)) {

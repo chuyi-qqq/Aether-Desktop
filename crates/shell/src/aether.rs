@@ -21,6 +21,26 @@ pub const GROUPS: [(&str, char, &[Page]); 7] = [
     ("系统设置", g::SETTINGS, &[Page::General, Page::Keys, Page::Privacy, Page::About]),
 ];
 
+pub const SHORTCUTS: [(&str, char, Page, &str); 4] = [
+    ("Dock 歌词", g::HEADPHONES, Page::Home, "Dock歌词 同步歌词 逐字 双行 单行 歌词校时 音频校时 本地歌词目录 LRC lyrics"),
+    ("输入法指示器", g::KEYBOARD, Page::Bar, "输入法 微信输入法 微软拼音 中英文 中英切换 IME"),
+    ("游戏免打扰", '\u{E7FC}', Page::Games, "免打扰 勿扰 游戏模式 全屏游戏 游戏保护"),
+    ("开机自启", g::POWER, Page::General, "开机启动 自启动 开机自启动 登录启动 启动项 自启 autostart startup"),
+];
+
+pub fn aliases(page: Page) -> &'static str {
+    SHORTCUTS.iter().find(|s| s.2 == page).map_or("", |s| s.3)
+}
+
+pub fn adjacent(page: Page, reverse: bool) -> Page {
+    for (_, _, pages) in GROUPS {
+        if let Some(i) = pages.iter().position(|p| *p == page) {
+            return pages[(i + if reverse { pages.len() - 1 } else { 1 }) % pages.len()];
+        }
+    }
+    page
+}
+
 pub fn section(p: Page) -> &'static str {
     match p {
         Page::Desktop => "布局",
@@ -34,7 +54,7 @@ pub fn section(p: Page) -> &'static str {
         Page::Games => "免打扰",
         Page::GameList => "游戏名单",
         Page::Alerts => "通知",
-        Page::Home => "主页",
+        Page::Home => "媒体与主页",
         Page::Search => "开始与搜索",
         Page::Feeds => "天气与日历",
         Page::General => "常规",
@@ -49,6 +69,7 @@ fn every_page_has_one_parent() {
     for page in Page::ALL {
         assert_eq!(GROUPS.iter().filter(|g| g.2.contains(&page)).count(), 1);
         assert!(!section(page).is_empty());
+        assert_eq!(adjacent(adjacent(page, false), true), page);
     }
     assert_eq!(GROUPS.iter().map(|g| g.2.len()).sum::<usize>(), Page::ALL.len());
 }

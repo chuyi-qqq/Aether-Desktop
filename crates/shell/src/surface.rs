@@ -254,6 +254,7 @@ pub struct Page {
     caret: Option<Caret>,
     wave: Option<(Rect, Color, Wave)>,
     marquee: Option<(Rect, String, Marquee)>,
+    lyric: Option<LyricLayer>,
     sprites: HashMap<String, Live>,
     /// On their way out: from where to take them, and when.
     gone: Vec<(ContainerVisual, Visual, Instant)>,
@@ -263,6 +264,82 @@ pub struct Page {
     pub out: Out,
 }
 
+#[derive(Clone)]
+pub struct Sweep {
+    pub text: String,
+    pub area: Rect,
+    pub full: f32,
+    pub width: f32,
+    pub finish: f32,
+    pub ms: u64,
+    pub style: smooth_compose::TextStyle,
+    pub dim: Color,
+    pub fade: f32,
+}
+
+// The compositor advances the word clip and horizontal scroll. Reuse both
+// DirectWrite surfaces until the line, scale, font or colours change.
+struct LyricLayer {
+    root: ContainerVisual,
+    low: Layer,
+    high: Layer,
+    clip: InsetClip,
+    spec: Sweep,
+    scale: f32,
+    font: String,
+}
+impl LyricLayer {
+    fn new(cx: &Cx, s: &Sweep) -> Result<Self> {
+        let root = cx.gfx.compositor.CreateContainerVisual()?;
+        let r = px(s.area, cx.scale);
+        root.SetSize(Vector2 { X: r.w, Y: r.h })?;
+        root.SetOffset(Vector3 { X: r.x, Y: r.y, Z: 0. })?;
+        root.SetClip(&cx.gfx.compositor.CreateInsetClip()?)?;
+        let layer = |color| -> Result<Layer> {
+            let l = cx.gfx.layer()?;
+            l.paint(s.full, s.area.h, cx.scale, |p| p.text(&s.text, p.area(), smooth_compose::TextStyle { color, ..s.style }))?;
+            root.Children()?.InsertAtTop(&l.visual)?;
+            Ok(l)
+        };
+        let low = layer(s.dim)?;
+        let high = layer(s.style.color)?;
+        let clip = cx.gfx.compositor.CreateInsetClip()?;
+        high.visual.SetClip(&clip)?;
+        if s.fade < 1. {
+            fade(&root, Some(0.6 + s.fade * 0.4), 1., Duration::from_millis(160), Duration::ZERO)?;
+        }
+        Ok(Self { root, low, high, clip, spec: s.clone(), scale: cx.scale, font: cx.st.cfg.look.font.clone() })
+    }
+    fn reuse(&self, cx: &Cx, s: &Sweep) -> bool {
+        let old = &self.spec;
+        self.scale == cx.scale && self.font == cx.st.cfg.look.font && old.text == s.text && old.area == s.area && old.style == s.style && old.dim == s.dim && !self.low.stale() && !self.high.stale()
+    }
+    fn advance(&self, cx: &Cx, s: &Sweep) -> Result<()> {
+        use smooth_compose::glass::span;
+        let key = |from: f32, to: f32| -> Result<ScalarKeyFrameAnimation> {
+            let anim = cx.gfx.compositor.CreateScalarKeyFrameAnimation()?;
+            anim.InsertKeyFrame(0., from)?;
+            anim.InsertKeyFrameWithEasingFunction(1., to, &cx.gfx.compositor.CreateLinearEasingFunction()?)?;
+            anim.SetDuration(span(Duration::from_millis(s.ms.max(1))))?;
+            Ok(anim)
+        };
+        let shift = |width: f32| -(width - s.area.w * 0.8).clamp(0., (s.full - s.area.w - 2.).max(0.)) * cx.scale;
+        let inset = |width: f32| (s.full * cx.scale).ceil() - width * cx.scale;
+        self.clip.StopAnimation(h!("RightInset"))?;
+        self.clip.SetRightInset(inset(s.finish))?;
+        if s.ms > 0 && s.finish > s.width {
+            self.clip.StartAnimation(h!("RightInset"), &key(inset(s.width), inset(s.finish))?)?
+        }
+        for layer in [&self.low, &self.high] {
+            layer.visual.StopAnimation(h!("Offset.X"))?;
+            layer.visual.SetOffset(Vector3 { X: shift(s.finish), Y: 0., Z: 0. })?;
+            if s.ms > 0 && shift(s.width) != shift(s.finish) {
+                layer.visual.StartAnimation(h!("Offset.X"), &key(shift(s.width), shift(s.finish))?)?
+            }
+        }
+        Ok(())
+    }
+}
 impl Page {
     fn new(cx: &Cx, glass: &Glass) -> Result<Page> {
         let c = &cx.gfx.compositor;
@@ -286,6 +363,7 @@ impl Page {
             caret: None,
             wave: None,
             marquee: None,
+            lyric: None,
             sprites: HashMap::new(),
             gone: vec![],
 
@@ -325,6 +403,7 @@ impl Page {
         let mut out = Out::default();
         self.chrome.paint(at.w, at.h, k, |p| {
             let mut ui = Ui::new(p, cx.st, cx.ctx);
+            ui.composite = !cx.motion.reduced;
             views::draw(&mut ui, w);
             out = ui.out;
         })?;
@@ -424,6 +503,21 @@ impl Page {
                 if let Some(w) = self.wave.take() {
                     self.drop_part(&w.2.visual);
                 }
+            }
+        }
+        if self.lyric.as_ref().is_some_and(|l| self.out.sweep.as_ref().is_none_or(|s| !l.reuse(cx, s))) {
+            if let Some(old) = self.lyric.take() {
+                self.drop_part(&old.root)
+            }
+        }
+        if let Some(s) = &self.out.sweep {
+            if self.lyric.is_none() {
+                let l = LyricLayer::new(cx, s)?;
+                kids.InsertAtTop(&l.root)?;
+                self.lyric = Some(l);
+            }
+            if let Some(l) = &self.lyric {
+                l.advance(cx, s)?;
             }
         }
         match self.out.marquee.clone() {
@@ -820,7 +914,7 @@ impl Page {
 
     /// Bring what is selected in the scrolled part into view.
     pub fn reveal(&mut self, cx: &Cx, w: &What) -> Result<()> {
-        if matches!(w, What::Settings(_)) && self.out.settings_hits.is_some() {
+        if matches!(w, What::Settings(_)) && self.out.settings_hits.as_ref().is_some_and(|h| h.is_empty() || cx.st.settings_selected == 0) {
             return self.jump(cx, w, 0.);
         }
         match self.body.as_ref().and_then(|b| b.out.ring) {
@@ -900,6 +994,9 @@ pub struct Surface {
 }
 
 impl Surface {
+    pub fn redraw(&mut self, cx: &Cx) -> Result<()> {
+        self.page.paint(cx, &self.glass, &self.what, self.rect, false)
+    }
     /// `anchor`: the point that stays while the glass grows.
     pub fn new(cx: &Cx, style: &GlassStyle, overlay: (f32, f32), what: &What, r: Rect, anchor: (f32, f32)) -> Result<Surface> {
         let glass = Glass::new(cx.gfx, overlay)?;

@@ -24,7 +24,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
     mark(ui, top.cut_left(32.0).center(31.0, 31.0));
     top.cut_left(10.0);
     ui.text("Aether", top.cut_top(26.0), 18.0, 650, c.text);
-    ui.text(concat!("Desktop   ", env!("CARGO_PKG_VERSION")), top, 11.0, 450, c.dim);
+    ui.text(concat!("v", env!("CARGO_PKG_VERSION")), top, 11.0, 450, c.dim);
     nav.cut_top(18.0);
     let foot = nav.cut_bottom(38.0);
     ui.button(foot, Some(g::POWER), "退出并恢复", Kind::Quiet, Act::Quit).detail = "退出 Aether 并恢复 Windows 任务栏".into();
@@ -38,7 +38,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
         let on = pages.contains(&p);
         if on {
             active = (name, gl, pages);
-            ui.out.ring = Some((r, 13.0));
+            ui.p.fill(r, 13., c.accent.alpha(0.12));
             ui.p.fill(rect(r.x + 4.0, r.cy() - 9.0, 3.0, 18.0), 1.5, c.accent);
         }
         ui.spot(r, name, 13.0, Act::Open(What::Settings(pages[0]))).role = Role::Radio(on);
@@ -61,12 +61,19 @@ pub fn draw(ui: &mut Ui, p: Page) {
         let hits = find(ui, a.w, query);
         ui.text("搜索结果", head, 20., 650, c.text);
         let mut summary = a.cut_top(40.).inset(3., 0.);
-        ui.right("Enter 定位首项    Esc 清空", summary.cut_right(180.), 12., 400, c.dim);
-        ui.text(&format!("{} 项设置", hits.len()), summary, 13., 500, c.dim);
+        if summary.w >= 296. {
+            ui.right("↑ ↓ 选择    Enter 定位    Esc 清空", summary.cut_right(196.), 12., 400, c.dim);
+        }
+        let count = hits.len();
+        let current = (ui.st.settings_selected + 1).min(count);
+        ui.text(&format!("{current} / {count} 项设置"), summary, 13., 500, c.dim);
         a.cut_top(12.);
         ui.out.body = Some((a, (hits.len() as f32 * 62. + 12.).max(140.)));
         ui.out.settings_hits = Some(Rc::new(hits));
         return;
+    }
+    if ui.st.search_return.is_some() {
+        ui.icon_button(head.cut_left(38.).center(32., 32.), g::BACK, "返回搜索结果   Esc", Act::BackToSearch);
     }
     ui.text(active.0, head, 21.0, 650, c.text);
     let mut tabs = a.cut_top(40.0);
@@ -102,12 +109,24 @@ pub fn body(ui: &mut Ui, p: Page) {
         for (i, hit) in hits.iter().enumerate() {
             let row = rect(a.x, a.y + 62. * i as f32 + 3., a.w, 56.);
             let c = ui.c;
-            ui.p.fill(row, ROW_RADIUS, c.card);
+            let selected = i == ui.st.settings_selected.min(hits.len() - 1);
+            ui.p.fill(row, ROW_RADIUS, if selected { c.card.mix(c.accent, 0.13) } else { c.card });
+            if selected {
+                ui.out.ring = Some((row.inset(1., 1.), ROW_RADIUS));
+            }
             let mut line = row.inset(15., 7.);
-            ui.p.icon(g::RIGHT, line.cut_right(22.), 14., c.dim);
+            ui.p.icon(hit.glyph, line.cut_left(22.), 17., if selected { c.accent } else { c.dim });
+            line.cut_left(12.);
+            ui.p.icon(g::RIGHT, line.cut_right(22.), 12., c.dim);
+            if let Some(on) = hit.on {
+                ui.center(if on { "已开启" } else { "已关闭" }, line.cut_right(60.), 12., 500, if on { c.accent } else { c.dim });
+            }
             ui.text(&hit.title, line.cut_top(23.), 14., 600, c.text);
             ui.text(&hit.path, line, 12., 400, c.dim);
-            ui.spot(row, &hit.title, ROW_RADIUS, Act::FindSetting(hit.page, hit.y)).detail = hit.path.clone();
+            ui.spot(row, &hit.title, ROW_RADIUS, hit.action(i)).detail = match hit.on {
+                Some(on) => format!("{} · {}", hit.path, if on { "已开启" } else { "已关闭" }),
+                None => hit.path.clone(),
+            };
         }
         return;
     }
@@ -121,6 +140,13 @@ pub struct Hit {
     page: Page,
     y: f32,
     rank: u8,
+    glyph: char,
+    on: Option<bool>,
+}
+impl Hit {
+    pub fn action(&self, index: usize) -> Act {
+        Act::FindSetting(self.page, self.y, index)
+    }
 }
 
 fn compact(s: &str) -> String {
@@ -161,6 +187,7 @@ pub struct Catalog {
 struct Index {
     page: Page,
     group: &'static str,
+    glyph: char,
     section: String,
     candidates: Vec<Candidate>,
 }
@@ -169,6 +196,10 @@ impl Index {
         let tab = crate::aether::section(self.page);
         let path = if self.section == tab { format!("{}  ›  {tab}", self.group) } else { format!("{}  ›  {tab}  ›  {}", self.group, self.section) };
         let alias = match title {
+            t if t == tr("Start with Windows") => crate::aether::aliases(Page::General),
+            "游戏免打扰" => crate::aether::aliases(Page::Games),
+            "输入法指示器" => crate::aether::aliases(Page::Bar),
+            "Dock 歌词" => crate::aether::aliases(Page::Home),
             "媒体中心" => "网易云 音乐 播放器 music media",
             "Antigravity" => "反重力",
             "显示工具区" => "文件管理 任务管理 AI 额度 图标 固定",
@@ -180,7 +211,7 @@ impl Index {
             _ => "",
         };
         self.candidates.push(Candidate {
-            hit: Hit { title: title.to_owned(), path: path.clone(), page: self.page, y, rank: 0 },
+            hit: Hit { title: title.to_owned(), path: path.clone(), page: self.page, y, rank: 0, glyph: self.glyph, on: None },
             title: compact(title),
             context: compact(&format!("{path} {sub} {alias}")),
             fallback: false,
@@ -189,10 +220,10 @@ impl Index {
 }
 fn build_index(ui: &mut Ui, width: f32) -> Catalog {
     let mut catalog = Catalog { width, pages: Vec::new() };
-    for (group, _, pages) in crate::aether::GROUPS {
+    for (group, glyph, pages) in crate::aether::GROUPS {
         for &page in pages {
             let tab = crate::aether::section(page);
-            let index = Index { page, group, section: tab.into(), candidates: Vec::new() };
+            let index = Index { page, group, glyph, section: tab.into(), candidates: Vec::new() };
             let mut l = List { ui, a: rect(0., 0., width, 1e5), dry: true, index: Some(index) };
             rows(&mut l, page);
             let mut index = l.index.unwrap();
@@ -285,6 +316,11 @@ impl List<'_, '_, '_> {
     fn switch(&mut self, title: &str, sub: &str, on: bool, act: Act) {
         if let Some(r) = self.card(title, sub, 44.0) {
             self.ui.toggle(r, ROW_PAD, ROW_RADIUS, on, title, act);
+        } else if let Some(item) = self.index.as_mut().and_then(|index| index.candidates.last_mut()) {
+            item.hit.on = Some(on);
+            if title == "媒体中心" && !on {
+                item.context.push_str(&compact(crate::aether::aliases(Page::Home)));
+            }
         }
     }
     fn pick(&mut self, title: &str, sub: &str, items: &[Pick]) {
@@ -402,10 +438,46 @@ fn thumbnail(ui: &mut Ui, r: Rect, i: usize) {
     }
 }
 
+fn shortcuts(l: &mut List) {
+    let columns = if l.a.w < 572. { 2 } else { 4 };
+    let area = l.a.cut_top(74. * (4 / columns) as f32);
+    if l.dry {
+        return;
+    }
+    let ui = &mut l.ui;
+    let (st, c) = (ui.st, ui.c);
+    let cfg = &st.cfg;
+    let width = (area.w + 8.) / columns as f32 - 8.;
+    for (i, (title, glyph, page, _)) in crate::aether::SHORTCUTS.into_iter().enumerate() {
+        let row = rect(area.x + (i % columns) as f32 * (width + 8.), area.y + (i / columns) as f32 * 74. + 3., width, 66.);
+        let (on, status) = match page {
+            Page::Home if !cfg.home.media => (false, "媒体已关闭"),
+            Page::Home if cfg.home.lyrics => (true, if cfg.home.lyrics_two_lines { "双行" } else { "单行" }),
+            Page::Bar => (cfg.bar.input_indicator, "已开启"),
+            Page::Games => (cfg.games.step_aside, "已开启"),
+            Page::General => (st.autostart, "已开启"),
+            _ => (false, "已关闭"),
+        };
+        let status = if !on && page != Page::Home { "已关闭" } else { status };
+        ui.p.fill(row, ROW_RADIUS, c.card);
+        let mut a = row.inset(12., 10.);
+        if a.w >= 108. {
+            ui.p.icon(glyph, a.cut_left(20.), 17., if on { c.accent } else { c.dim });
+            a.cut_left(9.);
+        }
+        if a.w >= 93. {
+            ui.p.icon(g::RIGHT, a.cut_right(12.), 10., c.dim);
+        }
+        ui.text(title, a.cut_top(23.), 13., 600, c.text);
+        ui.text(status, a, 12., 450, if on { c.accent } else { c.dim });
+        ui.spot(row, title, ROW_RADIUS, Act::Open(What::Settings(page))).detail = format!("{status} · 打开{}", crate::aether::section(page));
+    }
+}
+
 fn desktop(l: &mut List) {
     let cfg = &l.ui.st.cfg;
     let current = cfg.bar.desktop;
-    l.note("正常模式可隐藏 Windows 任务栏。按 Ctrl+F 搜索设置，左下角「退出并恢复」可找回系统任务栏。文件夹与 Win+E 请在 Arke 管理。旧关联请用原版 Aether 恢复。");
+    shortcuts(l);
     l.section("布局预设");
     let area = l.a.cut_top(146.0);
     if !l.dry {
@@ -417,11 +489,23 @@ fn desktop(l: &mut List) {
             let on = mode == current;
             ui.p.fill(r, 15.0, c.card);
             ui.p.stroke(r, 15.0, if on { 2.0 } else { 1.0 }, if on { c.accent } else { c.line });
-            ui.spot(r, name, 15.0, Act::Set(Rc::new(move |cfg| cfg.preset(mode)))).role = Role::Radio(on);
+            ui.spot(
+                r,
+                name,
+                15.0,
+                Act::Set(Rc::new(move |cfg| {
+                    if cfg.bar.desktop != mode {
+                        cfg.preset(mode);
+                    }
+                })),
+            )
+            .role = Role::Radio(on);
             let title = r.cut_bottom(33.0);
             thumbnail(ui, r.inset(6.0, 5.0), i);
             if on {
-                ui.p.circle(title.x + 18.0, title.cy(), 3.5, c.accent);
+                let badge = rect(r.right() - 34., r.y + 11., 22., 22.);
+                ui.p.circle(badge.cx(), badge.cy(), 11., smooth_core::color::Color::BLACK.alpha(0.62));
+                ui.p.icon(g::CHECK, badge, 12., smooth_core::color::Color::WHITE);
             }
             ui.center(name, title, 13.5, 600, if on { c.accent } else { c.text });
         }
@@ -437,26 +521,12 @@ fn desktop(l: &mut List) {
         l.ui.right(&format!("{} px", size as u32), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
     }
 
-    l.note("拖动各段的空白处可重排。按住 Alt 拖任意图标，也可以移动整段。");
+    l.note("拖动空白处或按住 Alt 拖图标可重排各段。更改立即生效，退出时恢复 Windows 任务栏。");
     let mut actions = l.a.cut_top(62.0).inset(0.0, 13.0);
     if !l.dry {
         l.ui.button(actions.cut_right(86.0), None, "完成", Kind::Primary, Act::Close);
-        l.ui.button(
-            actions.cut_left(120.0),
-            None,
-            "恢复预设布局",
-            Kind::Quiet,
-            Act::Set(Rc::new(move |c| {
-                c.preset(current);
-                c.bar.order = Bar::default().order;
-                c.bar.align = DockAlign::Center;
-                c.panel_at = None;
-                if !c.bar.tray_pins.is_empty() {
-                    let at = c.bar.order.iter().position(|i| *i == Island::Status).unwrap_or(c.bar.order.len());
-                    c.bar.order.insert(at, Island::Tray);
-                }
-            })),
-        );
+        l.ui.button(actions.cut_left(132.), None, "恢复预设布局…", Kind::Quiet, Act::Open(What::Menu(Menu::Confirm(Confirm::RestoreLayout)))).detail =
+            "恢复当前预设、底栏顺序与设置窗口位置，保留固定项".into();
     }
 }
 
@@ -518,6 +588,9 @@ fn rows(l: &mut List, p: Page) {
         Page::GameList => game_list(l),
         Page::Tasks | Page::Performance | Page::Files | Page::Ai | Page::Connections => modules::rows(l, p),
         Page::General => {
+            l.section("Windows");
+            l.switch(tr("Start with Windows"), "同目录升级自动接续，尊重 Windows 启动应用开关", st.autostart, Act::Autostart(!st.autostart));
+            l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
             l.section(tr("Basics"));
             let all = smooth_core::i18n::locales();
             let label = smooth_core::i18n::find(&cfg.general.language).map_or(tr("Auto"), |l| l.name());
@@ -527,9 +600,6 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
             l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, tr("24 h") => Clock::H24, tr("12 h") => Clock::H12));
             l.toggle(tr("Week starts on Monday"), "", cfg.general.week_starts_monday, |c| c.general.week_starts_monday ^= true);
-            l.section("Windows");
-            l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
-            l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
         }
         Page::Look => {
             l.section(tr("Glass"));
@@ -557,6 +627,10 @@ fn rows(l: &mut List, p: Page) {
         Page::Bar => {
             l.note("拖动空白处或按住 Alt 拖图标可移动整段。直接拖应用图标排序，按住 Ctrl 拖托盘图标排序。拖标题栏可移动设置窗口。");
             l.section("Dock 快捷入口");
+            l.toggle("输入法指示器", "单击选择微信输入法、微软拼音或键盘，也可切换中英", cfg.bar.input_indicator, |c| c.bar.input_indicator ^= true);
+            if cfg.bar.input_indicator {
+                l.button("Windows 语言设置", "中键轮换输入法，右键打开语言设置 · EN 表示英文键盘", "打开", Act::Url("ms-settings:regionlanguage".into()));
+            }
             l.toggle("显示工具区", "分隔线右侧默认保留设置", cfg.bar.tools, |c| c.bar.tools ^= true);
             if cfg.bar.tools {
                 for (name, label, _, _) in crate::aether::TOOLS {
@@ -624,7 +698,27 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Home => {
             l.section(tr("What the pill opens"));
-            l.toggle("媒体中心", "优先显示正在播放的网易云音乐", cfg.home.media, |c| c.home.media ^= true);
+            l.toggle("媒体中心", if cfg.home.media { "优先显示正在播放的网易云音乐" } else { "开启后可配置 Dock 歌词、逐字高亮与自动校时" }, cfg.home.media, |c| {
+                c.home.media ^= true
+            });
+            if cfg.home.media {
+                use crate::lyrics::Command;
+                l.toggle("Dock 歌词", "本地 LRC · 有逐字时间戳时自动高亮", cfg.home.lyrics, |c| c.home.lyrics ^= true);
+                if cfg.home.lyrics {
+                    l.toggle("双行歌词", "在当前句下方预览下一句", cfg.home.lyrics_two_lines, |c| c.home.lyrics_two_lines ^= true);
+                    l.toggle("本地音频校时", "无系统进度时，比对本机输出频谱和同名音频", cfg.home.lyrics_match, |c| c.home.lyrics_match ^= true);
+                    if cfg.home.lyrics_match {
+                        l.note("请把有权使用的同版 MP3、FLAC 或 WAV 和 LRC 放在同一目录。仅在本机比对，不保存录音。");
+                    }
+                    l.button("本地歌词目录", "UTF-8 · 歌手 - 歌名.lrc 或 歌名.lrc", "打开", Act::Lyrics(Command::Folder));
+                    l.button("同步状态", st.lyrics.status(st.track.as_ref()), "重新读取", Act::Lyrics(Command::Reload));
+                    if st.lyrics.adjusted() {
+                        l.button("手动校准", "清除当前曲目的人工偏移，重新跟随播放器", "恢复自动同步", Act::Lyrics(Command::Reset));
+                    } else if st.lyrics.ready() {
+                        l.button("手动校准", "也可以右键 Dock 媒体胶囊调整", "对齐首句", Act::Lyrics(Command::Align));
+                    }
+                }
+            }
             l.toggle(tr("Timer and focus"), "", cfg.home.timer, |c| c.home.timer ^= true);
             l.toggle(tr("Stash"), tr("Remembers what you copied"), cfg.home.stash, |c| c.home.stash ^= true);
             l.toggle(tr("To do"), "", cfg.home.todo, |c| c.home.todo ^= true);
@@ -746,6 +840,8 @@ fn rows(l: &mut List, p: Page) {
                 ("Koimsurai / Arke", "独立文件管理器，使用原应用的偏好与更新", "Koimsurai/Arke"),
                 ("Ray-lea / Argus", "独立任务管理器，支持性能视图入口", "Ray-lea/Argus"),
                 ("liburce0412-alt / PrismGlass", "媒体胶囊、切换动效与减少动态效果设计参考", "liburce0412-alt/prismglass-desktop"),
+                ("Yourkaikai / Melos", "歌词布局、切歌和逐字显示的交互参考", "Yourkaikai/Melos"),
+                ("ChissaQAQ / TaskbarLyrics", "轻量任务栏歌词与时间轴处理参考", "ChissaQAQ/TaskbarLyrics"),
                 ("TixXin / Fuyu", "网易云时间轴同步与暂停处理参考", "TixXin/Fuyu"),
                 ("apoint123 / InfLink-rs", "网易云媒体会话与进度桥接", "apoint123/inflink-rs"),
                 ("eythaann / Seelen UI", "桌面组件独立配置的设计参考", "eythaann/Seelen-UI"),

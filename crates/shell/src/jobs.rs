@@ -21,6 +21,11 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 /// Everything that arrives from other threads.
 pub enum Msg {
+    Lyrics(u64, Vec<crate::lyrics::Line>),
+    Reference(Arc<()>, Option<Arc<os::audio::reference::Reference>>),
+    Matched(u64, Option<(std::time::Instant, i64)>),
+    Indicator(crate::indicator::Snapshot),
+    InputFailed(&'static str),
     Saved(u64),
     ManagerFailed,
     Managers(crate::association::Status),

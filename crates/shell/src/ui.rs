@@ -50,7 +50,7 @@ fn secondary(act: &Act) -> Act {
         Act::Output(id) => Control::Output(id.clone()),
         Act::Mode(_) | Act::Plan(_) | Act::Open(What::Menu(Menu::Power)) => Control::Quick(Quick::Power),
         Act::Performance(_) => Control::Performance,
-        Act::Media(_) | Act::Slide(Slide::Seek) => Control::Media,
+        Act::Lyrics(_) | Act::Media(_) | Act::Slide(Slide::Seek) => Control::Media,
         Act::Slide(Slide::Brightness(_)) => Control::Display,
         Act::Open(What::Settings(Page::Desktop)) => Control::Theme,
         Act::Open(What::Settings(Page::Games)) => Control::Notifications,
@@ -80,8 +80,8 @@ fn secondary(act: &Act) -> Act {
         Act::Copy(_) => Control::Clipboard,
         Act::Slide(Slide::Tint) => Control::Theme,
         Act::Slide(Slide::IconSize) => Control::Module(Page::Bar),
-        Act::Open(What::Settings(page)) | Act::FindSetting(page, _) => Control::Module(*page),
-        Act::ClearSettingsSearch => Control::Theme,
+        Act::Open(What::Settings(page)) | Act::FindSetting(page, ..) => Control::Module(*page),
+        Act::ClearSettingsSearch | Act::BackToSearch => Control::Theme,
         Act::Autostart(_) => Control::Module(Page::General),
         Act::Open(What::Menu(Menu::Language)) => return Act::Url("ms-settings:regionlanguage".into()),
         Act::Session(Session::Lock) => return Act::Url("ms-settings:lockscreen".into()),
@@ -274,12 +274,14 @@ pub struct Out {
     /// Text too long for its place: it scrolls by.
     pub settings_hits: Option<std::rc::Rc<Vec<crate::views::settings::Hit>>>,
     pub marquee: Option<(Rect, String, TextStyle)>,
+    pub sweep: Option<crate::surface::Sweep>,
     /// Text fields: where the text starts, how wide it is, its size.
     pub edits: Vec<(Field, Rect, f32)>,
 }
 
 pub struct Ui<'a, 'p> {
     pub p: &'a mut Painter<'p>,
+    pub composite: bool,
     pub st: &'a State,
     pub c: Palette,
     pub out: Out,
@@ -306,7 +308,7 @@ pub enum Kind {
 
 impl<'a, 'p> Ui<'a, 'p> {
     pub fn new(p: &'a mut Painter<'p>, st: &'a State, ctx: Ctx) -> Self {
-        Ui { p, st, c: st.pal, out: Out::default(), ctx }
+        Ui { p, st, composite: false, c: st.pal, out: Out::default(), ctx }
     }
     pub fn style(size: f32, weight: u16, color: Color, align: Align) -> TextStyle {
         TextStyle { size, weight, align, color, wrap: false }
@@ -387,11 +389,28 @@ impl<'a, 'p> Ui<'a, 'p> {
     pub fn slider(&mut self, r: Rect, value: f32, glyph: Option<char>, label: &str, slide: Slide) {
         let v = value.clamp(0.0, 1.0);
         let q = r.h / 2.0;
-        self.p.fill(r, q, self.c.track);
-        let fill = rect(r.x, r.y, (r.h + (r.w - r.h) * v).max(r.h), r.h);
-        self.p.fill(fill, q, self.c.accent);
+        let x = r.x + q + (r.w - r.h) * v;
         if let Some(gl) = glyph {
+            self.p.fill(r, q, self.c.track);
+            let fill = rect(r.x, r.y, x - r.x + q, r.h);
+            self.p.fill(fill, q, self.c.accent);
             self.p.icon(gl, rect(r.x, r.y, r.h, r.h), (r.h * 0.44).min(17.0), self.c.on_accent);
+            if r.w >= r.h + 82. {
+                let value = crate::views::bar::percent(v);
+                let label = rect(r.right() - 68., r.y, 54., r.h);
+                self.right(&value, label, 12.5, 600, self.c.text);
+                if fill.right() > label.x {
+                    self.p.clip(fill);
+                    self.right(&value, label, 12.5, 600, self.c.on_accent);
+                    self.p.unclip();
+                }
+            }
+        } else {
+            let rail = rect(r.x + q, r.cy() - 2.5, r.w - r.h, 5.);
+            self.p.fill(rail, 2.5, self.c.track);
+            self.p.fill(rect(rail.x, rail.y, rail.w * v, rail.h), 2.5, self.c.accent);
+            self.p.circle(x, r.cy(), 8., self.c.accent);
+            self.p.circle(x, r.cy(), 3., self.c.on_accent);
         }
         let s = self.spot(r, label, q, Act::Slide(slide));
         s.role = Role::Slider;

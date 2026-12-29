@@ -37,21 +37,92 @@ fn is_startup(value: &str, path: &Path) -> bool {
 fn startup_value() -> Option<String> {
     util::reg_text(HKEY_CURRENT_USER, RUN, APP)
 }
-pub fn autostart() -> bool {
-    let off = util::reg_bytes(HKEY_CURRENT_USER, APPROVED, APP).is_some_and(|b| b.first().is_some_and(|b| b & 1 != 0));
-    !off && startup_value().is_some_and(|v| is_startup(&v, &exe()))
+fn blocked(bytes: Option<&[u8]>) -> bool {
+    bytes.is_some_and(|b| !matches!(b.first(), Some(2 | 6)))
 }
+fn disabled() -> bool {
+    blocked(util::reg_bytes(HKEY_CURRENT_USER, APPROVED, APP).as_deref())
+}
+pub fn autostart() -> bool {
+    !disabled() && startup_value().is_some_and(|v| is_startup(&v, &exe()))
+}
+fn prior_copy(value: &str) -> Option<&Path> {
+    let v = value.trim();
+    let name = v.strip_suffix(" --startup").unwrap_or(v).strip_prefix('"')?.strip_suffix('"')?;
+    let path = Path::new(name);
+    (name.as_bytes().get(1..3) == Some(b":\\") && !name.contains('"') && !name.split('\\').any(|p| p == ".." || p == ".") && path.file_name()?.eq_ignore_ascii_case("Aether.exe")).then_some(path)
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Version([u32; 3], u8, u32);
+fn portable(path: &Path) -> Option<(&Path, Version)> {
+    let folder = path.parent()?;
+    if !path.is_absolute() || !path.file_name()?.eq_ignore_ascii_case("Aether.exe") || folder.file_name()? != "体验版" {
+        return None;
+    }
+    let version = folder.parent()?;
+    let v = version.file_name()?.to_str()?.strip_prefix('v')?;
+    let number = |s: &str| s.bytes().all(|c| c.is_ascii_digit()).then(|| s.parse::<u32>().ok()).flatten();
+    let (main, stage, n) = match v.split_once('-') {
+        None => (v, 3, 0),
+        Some((main, pre)) => {
+            let (kind, n) = pre.split_once('.')?;
+            (
+                main,
+                match kind {
+                    "preview" => 0,
+                    "beta" => 1,
+                    "rc" => 2,
+                    _ => return None,
+                },
+                number(n)?,
+            )
+        }
+    };
+    let mut fields = main.split('.');
+    let semver = Version([number(fields.next()?)?, number(fields.next()?)?, number(fields.next()?)?], stage, n);
+    fields.next().is_none().then_some((version.parent()?, semver))
+}
+fn sibling(old: &Path, current: &Path) -> bool {
+    matches!((portable(old),portable(current)),(Some((a,x)),Some((b,y))) if a.as_os_str().eq_ignore_ascii_case(b.as_os_str()) && x < y)
+}
+
+// Never recreate a removed entry, follow a downgrade or change Task Manager's switch.
+fn migrate(current: &Path, read: impl Fn() -> Option<String>, write: impl FnOnce(&str) -> Done) -> Done {
+    let Some(value) = read() else { return Ok(()) };
+    if !prior_copy(&value).is_some_and(|old| sibling(old, current)) || read().as_ref() != Some(&value) {
+        return Ok(());
+    }
+    let command = startup_command(current);
+    write(&command)?;
+    if read().as_deref() != Some(&command) {
+        return Err(wrong("未能确认登录启动项，请检查 Windows 启动应用。"));
+    }
+    Ok(())
+}
+pub fn repair_startup() -> Done {
+    migrate(&exe(), || startup_value().filter(|_| !disabled()), |value| util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, value))
+}
+
 pub fn set_autostart(on: bool) -> Done {
     let path = exe();
-    if startup_value().is_some_and(|v| !is_startup(&v, &path)) {
+    if std::env::var_os("AETHER_HOME").is_some() || std::env::var_os("AETHER_TEST").is_some() {
+        return Err(wrong("隔离模式不会修改登录启动项。"));
+    }
+    if startup_value().is_some_and(|v| !is_startup(&v, &path) && !(on && prior_copy(&v).is_some_and(|old| sibling(old, &path)))) {
         return Err(wrong("其他副本已设置自启。请先在该版本中关闭自启。"));
     }
     if on {
+        if disabled() {
+            return Err(wrong("Windows 已禁用此启动项，请在系统的「启动应用」中启用。"));
+        }
         util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &startup_command(&path))?;
     } else {
         util::reg_delete(HKEY_CURRENT_USER, RUN, APP);
     }
-    util::reg_delete(HKEY_CURRENT_USER, APPROVED, APP);
+    if autostart() != on {
+        return Err(wrong("登录启动项未生效，请检查 Windows 启动应用。"));
+    }
     Ok(())
 }
 
@@ -209,6 +280,103 @@ mod tests {
         assert!(!confirm_uninstall(false, || panic!("must not change anything")).unwrap());
         assert!(confirm_uninstall(true, || false).is_err());
         assert!(confirm_uninstall(true, || true).unwrap());
+    }
+    #[test]
+    fn portable_upgrade() {
+        let current = Path::new(r"E:\App\v0.5.0-preview.1\体验版\Aether.exe");
+        let old = Path::new(r"E:\App\v0.4.6\体验版\Aether.exe");
+        assert!(sibling(old, current));
+        assert!(!sibling(current, current));
+        assert!(!sibling(Path::new(r"E:\Other\v0.4.6\体验版\Aether.exe"), current));
+        assert_eq!(prior_copy(&startup_command(old)), Some(old));
+        assert!(prior_copy(&format!("{} --x", startup_command(old))).is_none());
+        assert!(prior_copy(r#""E:\Other.exe" --startup"#).is_none());
+    }
+    #[test]
+    fn disabled_and_unrecognized_entries_stay_off() {
+        assert!(!blocked(None));
+        for byte in [2, 6] {
+            assert!(!blocked(Some(&[byte])))
+        }
+        for byte in [0, 1, 3, 7, 255] {
+            assert!(blocked(Some(&[byte])))
+        }
+        assert!(blocked(Some(&[])));
+    }
+    #[test]
+    #[ignore = "disposable volatile test key, never accesses Run or StartupApproved"]
+    fn volatile_startup_migration() -> Done {
+        use windows::Win32::System::Registry::*;
+        assert!(std::env::var_os("AETHER_TEST").is_some() && std::env::var_os("AETHER_HOME").is_some());
+        let subkey = HSTRING::from(format!(r"Software\AetherDesktop-QA-{}", std::process::id()));
+        let mut key = HKEY::default();
+        let mut created = REG_CREATE_KEY_DISPOSITION::default();
+        unsafe {
+            RegCreateKeyExW(HKEY_CURRENT_USER, &subkey, None, None, REG_OPTION_VOLATILE, KEY_READ | KEY_WRITE, None, &mut key, Some(&mut created)).ok()?;
+        }
+        if created != REG_CREATED_NEW_KEY {
+            unsafe { RegCloseKey(key).ok()? }
+            return Err(wrong("test key already exists"));
+        }
+        let result = (|| -> Done {
+            let current = Path::new(r"E:\App\v0.5.0-preview.1\体验版\Aether.exe");
+            let old = Path::new(r"E:\App\v0.4.9-rc.1\体验版\Aether.exe");
+            let read = || util::reg_text(key, "", APP).filter(|_| !blocked(util::reg_bytes(key, "", "switch").as_deref()));
+            let write = |v: &str| util::reg_set_text(key, "", APP, v);
+            migrate(current, read, write)?;
+            if read().is_some() {
+                return Err(wrong("must not invent value"));
+            }
+            write(&startup_command(old))?;
+            for v in [3, 7, 2] {
+                util::reg_set_u32(key, "", "switch", v)?;
+                migrate(current, read, write)?;
+                let expected = if v == 2 { current } else { old };
+                if util::reg_text(key, "", APP) != Some(startup_command(expected)) || util::reg_u32(key, "", "switch") != Some(v) {
+                    return Err(wrong("unexpected migration"));
+                }
+            }
+            migrate(old, read, write)?;
+            if read() != Some(startup_command(current)) {
+                return Err(wrong("downgrade"));
+            }
+            Ok(())
+        })();
+        unsafe {
+            RegCloseKey(key).ok()?;
+            RegDeleteKeyW(HKEY_CURRENT_USER, &subkey).ok()?;
+        }
+        result
+    }
+    #[test]
+    fn startup_upgrade_without_overwriting_user_intent() {
+        use std::cell::RefCell;
+        let current = Path::new(r"E:\App\v0.5.0-rc.10\体验版\Aether.exe");
+        let old = Path::new(r"E:\App\v0.5.0-rc.2\体验版\Aether.exe");
+        for original in [startup_command(old), format!("\"{}\"", old.display())] {
+            let slot = RefCell::new(Some(original));
+            let read = || slot.borrow().clone();
+            migrate(current, read, |v| {
+                slot.replace(Some(v.into()));
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(read(), Some(startup_command(current)));
+            migrate(current, read, |_| panic!("second launch")).unwrap();
+            migrate(old, read, |_| panic!("downgrade")).unwrap();
+        }
+        let no = || panic!("must not write");
+        for v in [
+            None,
+            Some(startup_command(Path::new(r"E:\App\v0.5.0\体验版\Aether.exe"))),
+            Some(startup_command(Path::new(r"E:\App\v0.3.2-test\体验版\Aether.exe"))),
+            Some(format!("{} --try", startup_command(old))),
+        ] {
+            migrate(current, || v.clone(), |_| no()).unwrap();
+        }
+        let first = RefCell::new(Some(startup_command(old)));
+        migrate(current, || first.take(), |_| no()).unwrap();
+        assert!(migrate(current, || Some(startup_command(old)), |_| Ok(())).is_err());
     }
     #[test]
     fn never_touch_a_different_copy() {
