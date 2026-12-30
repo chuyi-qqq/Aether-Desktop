@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-28, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! The controls. A view is a function that draws itself and says what can be clicked;
 //! anything that has to move is declared here and carried out by the compositor.
 use crate::state::*;
@@ -30,6 +30,8 @@ pub fn background_menu(what: &What) -> Act {
         What::Quick(q) => Control::Quick(*q).menu(),
         What::Weather => Control::Feeds(false).menu(),
         What::Home => Control::Module(Page::Home).menu(),
+        What::Calendar => Control::Date.menu(),
+        What::Player => Control::Media.menu(),
         What::Start => Control::Start.menu(),
         What::Settings(p) => Control::Module(*p).menu(),
         What::Clips | What::Shot => Control::Clipboard.menu(),
@@ -50,7 +52,7 @@ fn secondary(act: &Act) -> Act {
         Act::Output(id) => Control::Output(id.clone()),
         Act::Mode(_) | Act::Plan(_) | Act::Open(What::Menu(Menu::Power)) => Control::Quick(Quick::Power),
         Act::Performance(_) => Control::Performance,
-        Act::Lyrics(_) | Act::Media(_) | Act::Slide(Slide::Seek) => Control::Media,
+        Act::Open(What::Player) | Act::Toggle(What::Player) | Act::Lyrics(_) | Act::Media(_) | Act::Slide(Slide::Seek) => Control::Media,
         Act::Slide(Slide::Brightness(_)) => Control::Display,
         Act::Open(What::Settings(Page::Desktop)) => Control::Theme,
         Act::Open(What::Settings(Page::Games)) => Control::Notifications,
@@ -66,7 +68,7 @@ fn secondary(act: &Act) -> Act {
         Act::Timer(_) | Act::TimerStop | Act::TimerPause | Act::Focus => Control::Clock,
         Act::TodoDone(n) | Act::TodoDelete(n) => Control::Todo(*n),
         Act::Tab(Tab::Todo) => Control::Module(Page::Home),
-        Act::Day(_) | Act::Month | Act::EventDelete(_) => Control::Date,
+        Act::Open(What::Calendar) | Act::Toggle(What::Calendar) | Act::Day(_) | Act::Month | Act::EventDelete(_) => Control::Date,
         Act::ScreenDay(_) => Control::TimeUsed,
         Act::Wallpaper(path) => Control::Wallpaper(Some(path.clone())),
         Act::Manager(crate::manager::Kind::Files) => Control::Module(Page::Files),

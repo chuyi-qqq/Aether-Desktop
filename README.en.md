@@ -17,7 +17,7 @@
   <a href="https://github.com/chuyi-qqq/Aether-Desktop/issues">Report an issue</a>
 </p>
 
-**v0.5.0-preview.2**　The Dock follows Windows input changes faster and asks QQ to refresh stale tray icons. Aether and regular apps opened from the Dock can keep running after the terminal or updater that started Aether exits.
+**v0.5.0-preview.2**　Click the clock for your calendar or a track for playback controls. This preview also improves input switching, refreshes stale QQ icons and keeps Aether and regular Dock apps running when the original launcher exits.
 
 ![Preview Dock with two lyric lines and a WeType input indicator](docs/images/dock-050.png)
 
@@ -27,13 +27,15 @@
 
 Pin your favorite apps, switch windows, and keep playback controls and performance graphs within reach. When a game takes focus, game protection hides Aether, silences its alerts and hands keyboard shortcuts back to Windows.
 
-![Dark mode with Home, an alphabetical Start menu and Quick Settings shown side by side](docs/images/panels-en.png)
+<img src="docs/images/calendar-052.png" width="43%" alt="Clock opens a calendar and agenda"> <img src="docs/images/player-052.png" width="46%" alt="Media title opens playback controls">
 
-*The lyric Dock and input menu use the 0.5.0-preview.1 renderer. Other illustrations show 0.4.7. All use sample data. Some controls are still in Chinese.*
+*Calendar and player images use preview.2. Dock and input examples use preview.1. Other images show 0.4.7. All examples use demo data. Some controls are in Chinese.*
 
 | Panel | What you can do |
 | --- | --- |
-| **Home** | Control playback, start a focus timer, check off tasks and review today's schedule. |
+| **Time and date** | Click the month heading to switch between month and week views. Pick a day to view or add an event. |
+| **Media title and artwork** | Open playback controls. Seeking, track changes and source selection depend on the player. The play button on the Dock pauses or resumes immediately. |
+| **Home** | Right-click the clock or media card and select “打开主页” for timers, focus, the stash and to-do list. |
 | **Start** | Pin apps, jump to a letter or a Chinese pinyin initial, and search apps, files and the web. |
 | **Quick Settings** | Check Wi-Fi and Bluetooth devices, switch audio outputs and adjust volume or brightness on supported displays. |
 | **Windows and tray** | Use <kbd>Alt</kbd> + <kbd>Tab</kbd> to preview windows and type to filter them. Pin frequently used background apps to the tray. |

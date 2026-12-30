@@ -2,6 +2,12 @@
 
 [**下载 Windows 11 x64 便携版**](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.2/Aether-Desktop-v0.5.0-preview.2-Windows-x64.zip) · [校验文件](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.2/SHA256SUMS.txt) · [对应源码](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.2/Aether-Desktop-v0.5.0-preview.2-source.zip)
 
+## Dock 操作更直接
+
+- **点时间看日历**　时间和日期直接打开月历与日程。点月份切换月历和周历，点日程提醒跳到对应日期。
+- **点媒体标题控制播放**　封面、标题和歌词打开独立播放器。Dock 播放键直接暂停或继续，音量提示打开声音面板。
+- **工具集中在主页**　空闲时点「Aether 主页」，播放时右键媒体卡片或时钟选择「打开主页」，即可使用计时、专注、暂存区和待办。
+
 ## 本次修复
 
 - **输入法切换更及时**　修复从 Dock 选择输入法时偶尔提示“请先选中要输入的窗口”、切换后指示器仍显示旧状态的问题。单击可选择 Windows 已启用的输入法或键盘，也可单独切换中英文模式。改进同名输入法、同一语言下多个输入法和传统键盘布局的识别。第三方输入法的模式显示与切换取决于它向 Windows 提供的信息。
@@ -16,12 +22,13 @@
 
 ## 验证范围
 
-339 项常规测试和 8 项专项检查通过。专项覆盖输入法、游戏免打扰、界面绘制和临时注册表键上的自启迁移。修复期间在 Windows 上验证了微信输入法、微软拼音和美式键盘，以及 QQ 图标重报。普通启动和 `--startup` 两轮实测中，受控启动器退出后，Aether、守护进程和通过 Dock 打开的测试程序均继续运行。未重启 Windows，未覆盖全部第三方输入法、QQ 版本和应用启动器。
+340 项常规测试和 8 项专项检查通过。专项覆盖输入法、游戏免打扰、界面绘制和临时注册表键上的自启迁移。修复期间在 Windows 上验证了微信输入法、微软拼音和美式键盘，以及 QQ 图标重报。普通启动和 `--startup` 两轮实测中，受控启动器退出后，Aether、守护进程和通过 Dock 打开的测试程序均继续运行。未重启 Windows，未覆盖全部第三方输入法、QQ 版本和应用启动器。
 
 [使用说明](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.2/PREVIEW.md) · [验证记录](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.2/VALIDATION.md) · [完整改动](https://github.com/chuyi-qqq/Aether-Desktop/compare/v0.5.0-preview.1...v0.5.0-preview.2)
 
 ## English
 
+- The clock opens the calendar and agenda. Click the artwork or title for a compact player. Right-click the clock or media card and select “打开主页” for timers, the stash and to-do list.
 - The Dock follows Windows input changes faster, handles focus changes more reliably and distinguishes more installed input methods and keyboard layouts. Chinese/English mode controls depend on support from the active input method.
 - Stale QQ and QQNT tray icons trigger a targeted refresh. Aether keeps the icon supplied by the client and routes clicks separately for each window.
 - Windows Explorer now starts Aether for normal launches and sign-in. The Dock also prefers Explorer for regular apps so they can stay open when the original launcher exits.

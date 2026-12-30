@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-28, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! Draws any view into a file, without touching the screen: `smooth --render home out.png`.
 //! Used to look at the interface while working on it, and for the pictures in the docs.
 use crate::state::*;
@@ -144,11 +144,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     Some(vec![match name {
         "bar" | "desktop" => return Some(vec![]),
         "home" => What::Home,
-        "month" => {
-            st.month = true;
-            st.tab = Tab::Todo;
-            What::Home
+        "month" | "calendar" | "week" => {
+            st.month = name != "week";
+            What::Calendar
         }
+        "player" => What::Player,
         "notes" => {
             st.tab = Tab::Notes;
             What::Home
@@ -756,7 +756,7 @@ mod control_tests {
         let mut count = 0;
         for (w, h) in [(1366., 768.), (1280., 720.), (1093., 614.), (1024., 576.), (911., 512.), (960., 540.), (853., 480.), (768., 432.), (640., 360.)] {
             let ctx = Ctx { tools: true, apps: 4, monitor: 1, w, h };
-            for name in ["start", "search", "month", "home", "wifi", "sound", "bluetooth", "quick", "mixer", "tray", "power", "clips", "settings"] {
+            for name in ["start", "search", "month", "week", "player", "home", "wifi", "sound", "bluetooth", "quick", "mixer", "tray", "power", "clips", "settings"] {
                 let mut st = demo(true, None, None);
                 st.cfg.bar = Default::default();
                 st.cfg.home = Default::default();
@@ -788,8 +788,25 @@ mod control_tests {
                     for spot in &ui.out.spots {
                         check(spot.r, r.w, r.h);
                     }
-                    if name == "search" {
-                        assert!(ui.out.body.is_some());
+                    let spots = &ui.out.spots;
+                    match name {
+                        "search" => assert!(ui.out.body.is_some()),
+                        "month" | "week" => {
+                            let days = spots.iter().filter(|s| matches!(s.act, Act::Day(_))).count();
+                            assert!(days >= 7 && (name != "week" || days < 14));
+                            assert!(spots.iter().any(|s| matches!(s.act, Act::Field(Field::Agenda))));
+                            assert!(!spots.iter().any(|s| matches!(s.act, Act::Media(_) | Act::Tab(_) | Act::Timer(_) | Act::TimerPause)));
+                        }
+                        "player" => {
+                            assert!(spots.iter().any(|s| matches!(s.act, Act::Media(os::media::Cmd::Toggle))));
+                            assert!(!spots.iter().any(|s| matches!(s.act, Act::Day(_) | Act::Tab(_) | Act::Timer(_) | Act::TimerPause)));
+                        }
+                        "home" => {
+                            assert!(spots.iter().any(|s| matches!(s.act, Act::Open(What::Calendar))));
+                            assert!(spots.iter().any(|s| matches!(s.act, Act::Tab(Tab::Todo))));
+                            assert!(!spots.iter().any(|s| matches!(s.act, Act::Day(_) | Act::Media(_))));
+                        }
+                        _ => {}
                     }
                     if let Some((a, total)) = ui.out.body {
                         check(a, r.w, r.h);
@@ -885,7 +902,10 @@ mod control_tests {
                 gfx.offscreen(width as u32, height as u32, 1., |p| {
                     let mut ui = Ui::new(p, &st, ctx);
                     views::draw(&mut ui, &w);
-                    assert!(!ui.out.spots.is_empty());
+                    let hit = |x| &ui.out.spots.iter().rev().find(|s| s.r.contains(x, height / 2.)).unwrap().act;
+                    assert!(matches!(hit(width / 2.), Act::Toggle(What::Player)));
+                    let play = ui.out.spots.iter().find(|s| matches!(s.act, Act::Media(os::media::Cmd::Toggle))).unwrap();
+                    assert!(matches!(hit(play.r.cx()), Act::Media(os::media::Cmd::Toggle)));
                     assert_eq!(ui.out.wave.is_some(), playing);
                 })
                 .unwrap();
@@ -942,6 +962,8 @@ mod control_tests {
                     "start",
                     "home",
                     "month",
+                    "week",
+                    "player",
                     "notes",
                     "switcher",
                     "windows",
@@ -970,7 +992,7 @@ mod control_tests {
                         pick(&mut st, name).unwrap().remove(0)
                     };
                     let (width, height) = views::size(&st, &gfx.shared, ctx, &v);
-                    let height = if v == What::Home { layout::popover(&st, ctx, rect(w * 0.5, h - 40., 1., 1.), (width, height)).h } else { height };
+                    let height = if matches!(v, What::Home | What::Calendar | What::Player) { layout::popover(&st, ctx, rect(w * 0.5, h - 40., 1., 1.), (width, height)).h } else { height };
                     if width <= 0. || height <= 0. {
                         problems.push(format!("empty {v:?}"));
                         continue;
@@ -1001,6 +1023,14 @@ mod control_tests {
                     gfx.offscreen((width * scale).ceil() as u32, (height * scale).ceil() as u32, scale, |p| {
                         let mut ui = Ui::new(p, &st, ctx);
                         views::draw(&mut ui, &v);
+                        if v == What::Island(Island::Status) {
+                            let spots = &ui.out.spots;
+                            let clock = spots.iter().find(|s| matches!(s.alt, Act::Open(What::Menu(Menu::Control(Control::Date))))).unwrap();
+                            for y in [clock.r.cy() - 7., clock.r.cy() + 7.] {
+                                let hit = spots.iter().rev().find(|s| s.r.contains(clock.r.cx(), y)).unwrap();
+                                assert!(matches!(hit.act, Act::Toggle(What::Calendar)));
+                            }
+                        }
                         for s in &ui.out.spots {
                             validate(s, ui.p.area());
                         }

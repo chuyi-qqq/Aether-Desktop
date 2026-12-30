@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-28, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! One screen: its two windows, the islands and whatever is open above them.
 use crate::clips::Flight;
 use crate::layout;
@@ -57,8 +57,8 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
 /// The island that normally expands, even when the panel is set to float.
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
-        What::Home | What::Start | What::Code | What::Clips | What::Shot => Some(Island::Pill),
-        What::Quick(_) => Some(Island::Status),
+        What::Home | What::Player | What::Start | What::Code | What::Clips | What::Shot => Some(Island::Pill),
+        What::Calendar | What::Quick(_) => Some(Island::Status),
         _ => None,
     }
 }
@@ -458,7 +458,11 @@ impl Overlay {
                 (None, Some(p)) => {
                     let r = rect_of(&p);
                     let reuse = self.leaving.iter().position(|(s, c)| {
-                        c.is_none() && s.what == p.what && s.glass.leaving() && s.glass.anchor() == anchor && matches!(p.what, What::Start | What::Settings(_) | What::Home | What::Quick(_))
+                        c.is_none()
+                            && s.what == p.what
+                            && s.glass.leaving()
+                            && s.glass.anchor() == anchor
+                            && matches!(p.what, What::Start | What::Settings(_) | What::Home | What::Calendar | What::Player | What::Quick(_))
                     });
                     let s = if let Some(i) = reuse {
                         let (mut s, _) = self.leaving.remove(i);
@@ -1276,9 +1280,10 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         for floating in [false, true, false] {
             st.cfg.bar.floating_panels = floating;
-            for what in [What::Start, What::Home, What::Clips, What::Code, What::Shot] {
+            for what in [What::Start, What::Home, What::Player, What::Clips, What::Code, What::Shot] {
                 assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Pill));
             }
+            assert_eq!(grows_from(&st, &What::Calendar), (!floating).then_some(Island::Status));
             assert_eq!(grows_from(&st, &What::Quick(Quick::Main)), (!floating).then_some(Island::Status));
             assert_eq!(grows_from(&st, &What::Widget(Island::Github)), None);
         }

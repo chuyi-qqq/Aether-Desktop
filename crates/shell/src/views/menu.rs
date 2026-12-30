@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! Right-click menus.
 use crate::search;
 use crate::state::*;
@@ -220,7 +220,7 @@ fn controls(st: &State, control: &Control) -> Vec<Option<Item>> {
         Control::Quick(Quick::Main) => vec![sys(g::SETTINGS, "Windows 设置", ""), tray(), notification(), None, pref(g::HOME, "Aether 设置", Page::Desktop), pref(g::APPS, "底栏组件", Page::Bar)],
         Control::Microphone => vec![sys(g::MIC, "麦克风隐私设置", "privacy-microphone"), sys(g::INFO, "默认输入设备属性", "sound-defaultinputproperties"), audio()],
         Control::Camera => vec![sys(g::CAMERA, "相机隐私设置", "privacy-webcam"), sys(g::SETTINGS, "管理相机", "camera")],
-        Control::Date => vec![sys(g::CLOCK, "调整日期和时间", "dateandtime"), notification(), None, pref(g::CALENDAR, "日历与主页", Page::Home)],
+        Control::Date => vec![sys(g::CLOCK, "调整日期和时间", "dateandtime"), notification(), None, i(g::HOME, "打开主页", Act::Open(What::Home)), pref(g::SETTINGS, "主页设置", Page::Home)],
         Control::Notifications => vec![notification(), pref(g::BELL, "Aether 提醒", Page::Alerts), pref(g::SHIELD, "游戏免打扰", Page::Games)],
         Control::Focus => vec![sys(g::FOCUS, "Windows 专注助手", "quiethours"), notification(), None, pref(g::TIMER, "Aether 主页", Page::Home)],
         Control::Theme => vec![sys(g::BRUSH, "Windows 颜色", "personalization-colors"), sys(g::PICTURE, "桌面背景", "personalization-background"), None, pref(g::HOME, "Aether 外观", Page::Desktop)],
@@ -243,7 +243,8 @@ fn controls(st: &State, control: &Control) -> Vec<Option<Item>> {
                 }
                 items.push(None);
             }
-            items.push(pref(g::HOME, "媒体与主页", Page::Home));
+            items.push(i(g::HOME, "打开主页", Act::Open(What::Home)));
+            items.push(pref(g::SETTINGS, "媒体与主页设置", Page::Home));
             items
         }
     }

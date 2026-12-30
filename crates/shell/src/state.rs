@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! Everything the interface can show, and everything it can ask for.
 use smooth_compose::Bitmap;
 use smooth_core::color::{Color, Palette};
@@ -25,6 +25,8 @@ pub enum What {
     Island(Island),
     CodexDone,
     Home,
+    Calendar,
+    Player,
     Start,
     Code,
     /// What was copied, to choose from.
@@ -574,7 +576,7 @@ impl State {
             timer: None,
             tab: Tab::Stash,
             day: Date::of(now),
-            month: false,
+            month: true,
             setting_target: None,
             settings_selected: 0,
             search_return: None,

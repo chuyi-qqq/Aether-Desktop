@@ -1,5 +1,5 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
-//! The pill's main panel: music, timer, things kept, the day.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
+//! Home tools, the calendar and the media player have separate Dock entry points.
 use super::bar::{greeting, music_color};
 use crate::state::*;
 use crate::ui::*;
@@ -39,58 +39,73 @@ fn agenda_height(st: &State) -> f32 {
     }
 }
 
+pub fn calendar_size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let h = 2. * PAD + 34. + 22. + weeks(st) as f32 * 40. + 8. + agenda_height(st) + 8. + 40.;
+    (376., h.min(ctx.h - 24.))
+}
+
+pub fn draw_calendar(ui: &mut Ui) {
+    let a = ui.p.area().inset(PAD, PAD);
+    let full_month = ui.st.month && a.h >= 152. + weeks(ui.st) as f32 * 21.;
+    calendar(ui, a, full_month);
+}
+
+pub fn player(ui: &mut Ui) {
+    let a = ui.p.area();
+    if ui.st.track.is_some() && ui.st.cfg.home.media {
+        media(ui, a);
+    } else {
+        ui.empty(a, g::HEADPHONES, "暂无播放", "播放媒体后，控制按钮会出现在这里");
+    }
+}
+
+fn list_height(st: &State, on: Tab) -> f32 {
+    if rows(st, on) > 0 {
+        LIST
+    } else {
+        match on {
+            Tab::Todo => 132.,
+            Tab::Notes if st.notes_denied => 144.,
+            _ => 90.,
+        }
+    }
+}
+
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    let h = &st.cfg.home;
-    let mut y = 2. * PAD + 50.0 + 12.0;
-    if h.media && st.track.is_some() {
-        y += 116.0 + 10.0;
+    let mut h = 2. * PAD + if st.cfg.home.calendar { 50. } else { 36. };
+    if st.cfg.home.timer || st.timer.is_some() {
+        h += 62.;
     }
-    if h.timer {
-        y += 52.0 + 10.0;
+    if let Some(on) = tab(st) {
+        h += 56. + list_height(st, on);
     }
-    if tab(st).is_some() {
-        y += 36.0 + 10.0 + LIST + 10.0;
-    }
-    if h.calendar {
-        y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0;
-    }
-    (W, y.min(ctx.h - 24.0))
+    (W, h.min(ctx.h - 24.))
 }
 
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
-    let h = &st.cfg.home;
     let mut a = ui.p.area().inset(PAD, PAD);
-    let mut head = a.cut_top(50.0);
-    a.cut_top(12.0);
-    let set = head.cut_right(36.0);
-    ui.icon_button(set.center(34.0, 34.0), g::SETTINGS, "媒体与主页设置", Act::Open(What::Settings(Page::Home)));
-    let time = st.clock(minutes(st.now));
-    let w = ui.p.measure(&time, 30.0, 600) + 6.0;
-    let clock = head.cut_right(w);
-    ui.right(&time, clock, 30.0, 600, c.text);
-    ui.spot(clock, "日期和时间", 10., Act::Url("ms-settings:dateandtime".into())).alt = Control::Date.menu();
-    head.cut_right(10.0);
-    ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
-    ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
-
-    let full_month = st.month && a.h >= 152. + weeks(st) as f32 * 21.;
-    let min_calendar = if h.calendar { 152. + if full_month { weeks(st) as f32 * 29. } else { 29. } } else { 0. };
-    let show_tabs = tab(st).is_some();
-    let min_list = if !show_tabs { 0. } else { 138. };
-    let small = a.h < min_calendar + min_list + if h.timer { 62. } else { 0. } + 126.;
-    if h.media && st.track.is_some() {
-        let height = if small { 62. } else { 116. };
-        if a.h >= min_calendar + height + 10. {
-            media(ui, a.cut_top(height));
-            a.cut_top(10.);
-        }
+    let mut head = a.cut_top(if st.cfg.home.calendar { 50. } else { 36. });
+    let set = head.cut_right(36.);
+    ui.icon_button(set.center(34., 34.), g::SETTINGS, "媒体与主页设置", Act::Open(What::Settings(Page::Home)));
+    if st.cfg.home.calendar {
+        let time = st.clock(minutes(st.now));
+        let w = ui.p.measure(&time, 30., 600) + 6.;
+        let clock = head.cut_right(w);
+        ui.right(&time, clock, 30., 600, c.text);
+        ui.spot(clock, "日历与日程", 10., Act::Open(What::Calendar));
+        head.cut_right(10.);
+        let date = head.cut_bottom(22.);
+        ui.text(&capital(&long_date(st.today())), date, 12.5, 400, c.dim);
+        ui.spot(date, tr("Calendar"), 6., Act::Open(What::Calendar));
     }
-    if h.timer && a.h >= min_calendar + 62. && (!show_tabs || st.month || a.h >= min_calendar + 62. + min_list) {
-        timer(ui, a.cut_top(52.));
+    ui.text(&greeting(st), head, 19., 600, c.text);
+    if (st.cfg.home.timer || st.timer.is_some()) && a.h >= 62. {
         a.cut_top(10.);
+        timer(ui, a.cut_top(52.));
     }
-    if let Some(on) = tab(st).filter(|_| a.h >= min_calendar + min_list) {
+    if let Some(on) = tab(st).filter(|_| a.h >= 100.) {
+        a.cut_top(10.);
         let items: Vec<_> = tabs(st)
             .into_iter()
             .map(|t| {
@@ -104,8 +119,7 @@ pub fn draw(ui: &mut Ui) {
             .collect();
         ui.segments(a.cut_top(36.0), &items);
         a.cut_top(10.0);
-        let mut list = a.cut_top(LIST.min((a.h - min_calendar - 10.).max(0.)));
-        a.cut_top(10.0);
+        let mut list = a;
         if on == Tab::Todo {
             ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
             list.cut_bottom(6.0);
@@ -126,9 +140,6 @@ pub fn draw(ui: &mut Ui) {
             let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
             ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
         }
-    }
-    if h.calendar {
-        calendar(ui, a, full_month);
     }
 }
 
@@ -401,11 +412,11 @@ fn calendar(ui: &mut Ui, mut a: Rect, full_month: bool) {
         ui.button(head.cut_right(68.0).inset(2.0, 3.0), None, tr("Today"), Kind::Normal, Act::Day(today));
     }
     let title = smooth_core::i18n::month_year(st.day);
-    let w = ui.p.measure(&title, 14.0, 600) + 34.0;
+    let w = (ui.p.measure(&title, 16., 600) + 30.).min(head.w - 4.);
     let mut t = head.cut_left(w);
     ui.spot(t.inset(-4.0, 3.0), tr("Whole month"), 9.0, Act::Month).role = Role::Toggle(full_month);
-    ui.p.icon(g::DOWN, t.cut_right(20.0), 10.0, c.dim);
-    ui.text(&title, t, 14.0, 600, c.text);
+    ui.p.icon(if full_month { g::UP } else { g::DOWN }, t.cut_right(20.0), 10.0, c.dim);
+    ui.text(&title, t, 16., 600, c.text);
 
     let first = if full_month { smooth_core::date::Date::new(st.day.y, st.day.m, 1) } else { st.day }.week_start(monday);
     let names = a.cut_top(22.0).columns(7, 4.0);

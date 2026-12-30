@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! Doing what was asked for.
 use crate::app::{App, Tick};
 use crate::jobs;
@@ -355,6 +355,9 @@ impl App {
             }
 
             Act::Day(d) => {
+                if self.panel() != Some(&What::Calendar) {
+                    self.open(What::Calendar, Some(at.monitor), Some(at.from));
+                }
                 self.st.day = d;
                 self.dirty |= topic::VIEW;
             }

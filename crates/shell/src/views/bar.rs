@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-30, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! The bar: the islands and the pill at rest.
 use crate::state::*;
 use crate::ui::*;
@@ -102,8 +102,8 @@ pub fn draw(ui: &mut Ui, i: Island) {
         let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
         if i == Island::Pill {
             s.alt = match st.pill() {
-                Pill::Idle if !st.cfg.home.media => Control::Module(Page::Home).menu(),
-                Pill::Media | Pill::Idle => Control::Media.menu(),
+                Pill::Idle => Control::Module(Page::Home).menu(),
+                Pill::Media => Control::Media.menu(),
                 Pill::Timer => Control::Clock.menu(),
                 Pill::Volume => Control::Quick(Quick::Sound).menu(),
                 Pill::Code | Pill::Toast => Control::Notifications.menu(),
@@ -157,8 +157,11 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             }
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
-            Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
-            _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
+            Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Player)),
+            Pill::Next(start, title) => (title, Act::Day(Date::of(start))),
+            Pill::Volume => ("音量".into(), Act::Toggle(What::Quick(Quick::Sound))),
+            Pill::Timer => (tr("Timer").into(), Act::Toggle(What::Home)),
+            Pill::Idle => (tr("Home").into(), Act::Toggle(What::Home)),
         }),
         Island::Memory => Some((tr("Memory").into(), Act::Performance(1))),
         Island::Cpu => Some((tr("Processor").into(), Act::Performance(0))),
@@ -494,7 +497,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, header: bool) {
             f.add((tw.max(dw).ceil() + 10.0).max(62.0), |ui, r| {
                 ui.center(&clock, rect(r.x, r.cy() - 16.5, r.w, 18.0), 13.0, 650, c.text);
                 ui.center(&date, rect(r.x, r.cy() + 0.5, r.w, 16.0), 11.0, 450, c.dim);
-                let s = ui.spot(r, "时钟与日历", 11.0, Act::Toggle(What::Home));
+                let s = ui.spot(r, "日历与日程", 11.0, Act::Toggle(What::Calendar));
                 s.detail = smooth_core::i18n::long_date(day);
                 s.alt = Control::Date.menu();
             });
@@ -797,15 +800,11 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
             f.add(badge, |ui, r| {
                 let a = r.center(badge, badge);
                 ui.p.fill_gradient(a, 9.0, &[(0.0, smooth_core::color::rgb(0x9984ff)), (1.0, smooth_core::color::rgb(0x3978e8))], false);
-                ui.p.icon(if st.cfg.home.media { '\u{E8D6}' } else { g::HOME }, a, 15.0, Color::WHITE);
+                ui.p.icon(g::HOME, a, 15.0, Color::WHITE);
             });
-            f.gap(10.0);
-            f.add(81.0, |ui, r| {
-                ui.text(if st.cfg.home.media { "媒体中心" } else { "Aether 主页" }, rect(r.x, r.cy() - 16.0, r.w, 17.5), 12.5, 600, c.text);
-                ui.text(if st.cfg.home.media { "暂无播放" } else { "日程与工具" }, rect(r.x, r.cy(), r.w, 16.0), 11.0, 400, c.dim);
-            });
-            f.add(24.0, |ui, r| ui.p.icon(g::HOME, r, 18.0, c.dim));
-            f.gap(10.0);
+            f.gap(9.0);
+            f.text("Aether 主页", 13.0, 600, c.text);
+            f.gap(16.0);
         }
         Pill::Media => {
             let Some(t) = &st.track else { return };

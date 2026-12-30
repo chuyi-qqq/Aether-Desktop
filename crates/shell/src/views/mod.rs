@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
 pub mod clips;
@@ -51,6 +51,8 @@ pub fn title(st: &State, w: &What) -> String {
     use smooth_core::i18n::tr;
     match w {
         What::Home => tr("Home").into(),
+        What::Calendar => tr("Calendar").into(),
+        What::Player => "媒体播放".into(),
         What::CodexDone => "Codex 任务已完成".into(),
         What::Start => tr("Start").into(),
         What::Code => tr("Login code").into(),
@@ -86,7 +88,9 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
         What::Widget(_) => VIEW,
-        What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW,
+        What::Home => TIMER | NOTES | ICONS | CLOCK | LISTS | EDIT | VIEW,
+        What::Calendar => AGENDA | CLOCK | EDIT | VIEW,
+        What::Player => MEDIA | APPS | ICONS | VIEW,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
@@ -167,6 +171,8 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Island(i) => bar::size(st, sh, ctx, *i),
         What::CodexDone => (198.0, 38.0),
         What::Home => home::size(st, ctx),
+        What::Calendar => home::calendar_size(st, ctx),
+        What::Player => (408., 116.),
         What::Start => start::size(st, ctx),
         What::Code => bar::CODE_SIZE,
         What::Clips => clips::size(ctx),
@@ -209,6 +215,8 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Island(i) => bar::draw(ui, *i),
         What::CodexDone => bar::completion(ui),
         What::Home => home::draw(ui),
+        What::Calendar => home::draw_calendar(ui),
+        What::Player => home::player(ui),
         What::Start => start::draw(ui),
         What::Code => bar::code(ui),
         What::Clips => clips::draw(ui),
@@ -232,7 +240,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
 }
 
 fn complete_menu(ui: &mut Ui, w: &What) {
-    if !matches!(w, What::Settings(_) | What::Widget(_) | What::Home | What::Clips | What::Start | What::Shot | What::Quick(_)) {
+    if !matches!(w, What::Settings(_) | What::Widget(_) | What::Home | What::Calendar | What::Player | What::Clips | What::Start | What::Shot | What::Quick(_)) {
         return;
     }
     for s in &mut ui.out.spots {
@@ -261,6 +269,15 @@ pub fn body(ui: &mut Ui, w: &What) {
 mod tests {
     use super::*;
     #[test]
+    fn dock_panels_do_not_refresh_for_unrelated_content() {
+        use topic::*;
+        assert_eq!(topics(&What::Calendar) & (MEDIA | TIMER | NOTES | LISTS), 0);
+        assert_eq!(topics(&What::Player) & (AGENDA | CLOCK | TIMER | NOTES | LISTS), 0);
+        assert_eq!(topics(&What::Home) & (MEDIA | AGENDA), 0);
+        assert_ne!(topics(&What::Calendar) & AGENDA, 0);
+        assert_ne!(topics(&What::Player) & MEDIA, 0);
+    }
+    #[test]
     fn only_the_list_changes_under_the_same_chrome() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
@@ -268,8 +285,10 @@ mod tests {
         st.tab = Tab::Todo;
         let todo = key(&st, &What::Home);
         assert_eq!(change(&home, &todo), Change::Content);
-        st.month = true;
-        assert_eq!(change(&todo, &key(&st, &What::Home)), Change::InPlace);
+        let calendar = key(&st, &What::Calendar);
+        assert_eq!(change(&calendar, &key(&st, &What::Player)), Change::Page);
+        st.month = false;
+        assert_eq!(change(&calendar, &key(&st, &What::Calendar)), Change::InPlace);
         assert_eq!(change(&key(&st, &What::Settings(Page::General)), &key(&st, &What::Settings(Page::Look))), Change::Content);
         let clips = key(&st, &What::Clips);
         st.sort = smooth_core::stash::Sort::Pictures;

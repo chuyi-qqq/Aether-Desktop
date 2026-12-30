@@ -21,6 +21,10 @@ Aether Desktop 0.5.0-preview.2 是 Windows 11 桌面项目 [Smooth](https://gith
 - 感谢 [MyDockFinder 常见问题指南](https://steamcommunity.com/sharedfiles/filedetails/?id=3420462868) 和 [mydockfinder / GitHub 讨论 #882](https://github.com/mydockfinder/mydockfinder-for-Win10-Win11/issues/882) 对桌面歌词联动的说明，以及 [ANYNC / TaskbarLyrics](https://github.com/ANYNC/TaskbarLyrics) 对网易云时间轴限制的记录。仅参考交互与兼容性说明。旧版 Aether 的窗口匹配、隐藏与恢复、歌词画面裁剪及本地估时自行实现，未复制这两个项目的代码。
 - [liburce0412-alt / PrismGlass](https://github.com/liburce0412-alt/prismglass-desktop#dock-歌词效果) 提供歌词胶囊、柔和换行和专辑取色的设计参考。[TixXin / Fuyu](https://github.com/TixXin/Fuyu/blob/main/docs/investigations/features/lyrics-sync.md) 提供网易云时间轴误差的故障分析。[JudeKwong / WinIslands](https://github.com/JudeKwong/WinIslands) 提供收起态歌词呈现参考。未复制这些项目的图像、音乐和歌词。
 
+## Dock 点击操作
+
+时钟点击行为参考 [amnweb / YASB 的时钟组件说明](https://github.com/amnweb/yasb/wiki/%28Widget%29-Clock)。日历、播放面板及点击处理沿用 Aether 的 Rust 实现，未引入该项目的代码或资源。
+
 ## Dock 歌词与输入法
 
 - 感谢 [Yourkaikai / Melos](https://github.com/Yourkaikai/Melos)（GPL-3.0-or-later）和 [ChissaQAQ / TaskbarLyrics](https://github.com/ChissaQAQ/TaskbarLyrics)（MIT）。参考了胶囊中的逐字擦亮、第二行预览、系统媒体事件和动画组织方式。没有移植播放器进程读取、联网搜词、账号逻辑或项目代码。

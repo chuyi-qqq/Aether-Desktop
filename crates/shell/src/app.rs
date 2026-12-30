@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-30, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! The program: one thread that waits, hears what happened, changes the state and repaints
 //! what the change touched. Between events it sleeps.
 use crate::icons::FACE;
@@ -615,7 +615,7 @@ impl App {
             self.cancel(Tick::Stats);
         }
         // The second hand: a running timer, or a song that is being looked at.
-        let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home || self.st.cfg.bar.dual() && p.what == What::Quick(Quick::Main));
+        let player = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Player || self.st.cfg.bar.dual() && p.what == What::Quick(Quick::Main));
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
         let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
         if let Some(left) = running {
@@ -630,7 +630,7 @@ impl App {
                     ms
                 },
             );
-        } else if home && playing {
+        } else if player && playing {
             self.after(Tick::Second, 1000);
         }
         // When does what the pill shows run out?
@@ -731,7 +731,7 @@ impl App {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
                 }
-                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Home | What::Quick(Quick::Main))) { topic::MEDIA } else { 0 };
+                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Player | What::Quick(Quick::Main))) { topic::MEDIA } else { 0 };
             }
             Tick::Stats => {
                 let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
@@ -1977,7 +1977,7 @@ impl App {
         });
         let island = match &what {
             What::Widget(i) => *i,
-            What::Weather | What::Quick(_) => Island::Status,
+            What::Calendar | What::Weather | What::Quick(_) => Island::Status,
             What::Home if self.st.cfg.bar.dual() => Island::Status,
             What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
             What::Windows(_) => Island::Apps,
@@ -2066,10 +2066,11 @@ impl App {
                 }
             }
             What::Clips => self.open_clips(),
-            What::Home => {
-                self.st.day = self.st.today();
+            What::Calendar => {
                 self.st.now = util::local_now();
+                self.st.day = self.st.today();
             }
+            What::Home => self.st.now = util::local_now(),
             What::Quick(q) => {
                 let _ = self.to.power.send(power::Pick::Refresh);
                 let _ = self.to.light.send(power::Cmd::Refresh);
