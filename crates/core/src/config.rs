@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! Settings. One TOML file; anything missing or wrong falls back to its default.
 use crate::color::Color;
 use crate::feeds::Town;
@@ -104,6 +104,7 @@ pub enum Island {
     ScreenTime,
     Wallpaper,
     Tray,
+    Workspace,
     ShowDesktop,
 }
 
@@ -122,6 +123,7 @@ impl Island {
         Island::ScreenTime,
         Island::Wallpaper,
         Island::Tray,
+        Island::Workspace,
         Island::ShowDesktop,
     ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
@@ -233,6 +235,14 @@ pub struct Bar {
 }
 
 impl Bar {
+    pub fn toggle_workspace(&mut self) {
+        if self.order.contains(&Island::Workspace) {
+            self.order.retain(|i| *i != Island::Workspace);
+        } else {
+            let at = self.order.iter().position(|i| *i == Island::Apps).map_or(self.order.len(), |i| i + 1);
+            self.order.insert(at, Island::Workspace);
+        }
+    }
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
@@ -375,7 +385,7 @@ impl Default for Bar {
             tool_pins: Vec::new(),
             usage: false,
             edge: Edge::Bottom,
-            order: vec![Pill, Performance, Apps, Status],
+            order: vec![Pill, Performance, Apps, Workspace, Status],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: true,
@@ -557,6 +567,21 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn workspace_switch_preserves_custom_order_and_pins() {
+        let mut cfg = Config::parse("[bar]\norder=['pill','apps','tray','status','show-desktop']\ntray_pins=['example']\n");
+        let old = cfg.bar.clone();
+        assert!(!old.order.contains(&Island::Workspace));
+        assert!(Bar::default().order.contains(&Island::Workspace));
+        cfg.bar.toggle_workspace();
+        cfg.repair();
+        assert_eq!(cfg.bar.order[2], Island::Workspace);
+        let mut loaded = Config::parse(&toml::to_string(&cfg).unwrap());
+        assert_eq!(loaded.bar, cfg.bar);
+        loaded.bar.toggle_workspace();
+        assert_eq!(loaded.bar, old);
+    }
+
     #[test]
     fn full_portable_config_with_retired_keys_survives_strict_load() {
         let p = std::env::temp_dir().join(format!("aether-migration-{}-{:?}.toml", std::process::id(), std::thread::current().id()));

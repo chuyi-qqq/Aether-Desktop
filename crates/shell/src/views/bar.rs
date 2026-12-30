@@ -160,7 +160,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Player)),
             Pill::Next(start, title) => (title, Act::Day(Date::of(start))),
             Pill::Volume => ("音量".into(), Act::Toggle(What::Quick(Quick::Sound))),
-            Pill::Timer => (tr("Timer").into(), Act::Toggle(What::Home)),
+            Pill::Timer => (tr("Timer").into(), Act::Toggle(What::Focus)),
             Pill::Idle => (tr("Home").into(), Act::Toggle(What::Home)),
         }),
         Island::Memory => Some((tr("Memory").into(), Act::Performance(1))),
@@ -172,7 +172,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
-        Island::Status | Island::Apps | Island::Tray | Island::Performance => None,
+        Island::Status | Island::Apps | Island::Tray | Island::Performance | Island::Workspace => None,
     }
 }
 
@@ -315,6 +315,30 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     f.gap(7.0);
 }
 
+fn workspace(f: &mut Flow, st: &State) {
+    let cell = (f.h - 10.).clamp(32., 42.);
+    let pending = st.todos.iter().filter(|t| !t.done).count();
+    f.gap(6.);
+    for (icon, title, panel) in [(g::STASH, "剪贴板历史", What::Clips), (g::FOCUS, "专注计时", What::Focus), (g::TODO, "待办", What::Todos)] {
+        f.add(cell, |ui, r| {
+            let active = panel == What::Focus && st.timer.is_some();
+            let count = panel == What::Todos && pending > 0;
+            let c = ui.c;
+            let hit = r.center(cell, cell);
+            if active {
+                ui.p.fill(hit.inset(2., 2.), 12., c.accent.alpha(0.16));
+            }
+            ui.p.icon(icon, hit, cell * 0.5, if active { c.accent } else { c.text });
+            if count {
+                ui.p.circle(hit.right() - 6., hit.y + 6., 3.2, c.accent);
+            }
+            let s = ui.spot(hit, title, 10., Act::Toggle(panel));
+            s.tip = Some(if count { format!("待办 · {pending} 项未完成") } else { title.into() });
+        });
+    }
+    f.gap(6.);
+}
+
 fn performance(f: &mut Flow, st: &State) {
     use crate::manager::{COLORS, METRICS};
     let c = f.c;
@@ -366,6 +390,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, header: bool) {
         Island::Performance => return performance(f, st),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
+        Island::Workspace => return workspace(f, st),
         Island::ShowDesktop => return f.add(height(st), |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(6.0);

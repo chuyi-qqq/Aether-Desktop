@@ -35,6 +35,7 @@ Pin your favorite apps, switch windows, and keep playback controls and performan
 | --- | --- |
 | **Time and date** | Click the month heading to switch between month and week views. Pick a day to view or add an event. |
 | **Media title and artwork** | Open playback controls. Seeking, track changes and source selection depend on the player. The play button on the Dock pauses or resumes immediately. |
+| **Tools Dock** | Open clipboard history, focus timers and to-dos separately. Toggle the group under Settings → Desktop → Bar and tray → 工具 Dock. New configurations show it by default. Upgrades preserve saved layouts. |
 | **Home** | Right-click the clock or media card and select “打开主页” for timers, focus, the stash and to-do list. |
 | **Start** | Pin apps, jump to a letter or a Chinese pinyin initial, and search apps, files and the web. |
 | **Quick Settings** | Check Wi-Fi and Bluetooth devices, switch audio outputs and adjust volume or brightness on supported displays. |
@@ -103,7 +104,7 @@ Registration checks cannot verify that another app's hotkeys are active. See the
 <details>
 <summary><strong>Media, games and screen capture</strong></summary>
 
-The Dock shows track, artist, playback state and artwork when available. Seeking and playback controls depend on the player. NetEase Cloud Music for Windows can expose media information through SMTC. Without a media session, Aether tries to identify the track from the active audio app and the NetEase window title. Select a local LRC folder to show lyrics while NetEase is minimized. If the player reports no position, Aether can estimate elapsed time after a track change or match playback against a local copy of the same recording. It shows the track title when timing is unavailable. [Details and limitations](RELEASE.md)
+The Dock shows track, artist, playback state and artwork when available. Seeking and playback controls depend on the player. NetEase Cloud Music for Windows can expose media information through SMTC. Without a media session, Aether tries to identify the track from the active audio app and the NetEase window title. Select a local LRC folder to show lyrics while NetEase is minimized. If the player reports no position, Aether can estimate elapsed time after a track change or match playback against a local copy of the same recording. It shows the track title when timing is unavailable. [Details and limitations](PREVIEW.md)
 
 Add windowed games by executable name or extend protection to all full-screen apps. Do Not Disturb affects Aether's own notifications and sounds. Detection of QQ and WeChat capture overlays uses window styles and may misclassify unusual full-screen or multi-monitor setups.
 

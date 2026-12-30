@@ -272,6 +272,36 @@ pub(super) fn transport_keys(
     }
 }
 
+pub fn focus(ui: &mut Ui) {
+    let mut a = ui.p.area().inset(PAD, PAD);
+    let mut head = a.cut_top(32.);
+    ui.icon_button(head.cut_right(32.), g::SETTINGS, "专注时长设置", Act::Open(What::Settings(Page::Home)));
+    ui.text("专注与计时", head, 16., 600, ui.c.text);
+    a.cut_top(10.);
+    timer(ui, a);
+}
+
+pub fn todos_size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let list = (st.todos.len() as f32 * row_height(Tab::Todo)).clamp(90., 288.);
+    (384., (2. * PAD + 32. + 10. + list + 10. + 36.).min(ctx.h - 24.))
+}
+
+pub fn todos(ui: &mut Ui) {
+    let mut a = ui.p.area().inset(PAD, PAD);
+    let mut head = a.cut_top(32.);
+    let n = ui.st.todos.iter().filter(|t| !t.done).count();
+    ui.right(&format!("{n} 项未完成"), head.cut_right(136.), 12., 450, ui.c.dim);
+    ui.text(tr("To do"), head, 16., 600, ui.c.text);
+    a.cut_top(10.);
+    ui.field(a.cut_bottom(36.), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.);
+    a.cut_bottom(10.);
+    if ui.st.todos.is_empty() {
+        ui.empty(a, g::TODO, tr("All done"), tr("Write down what you must not forget"));
+    } else {
+        ui.out.body = Some((a, ui.st.todos.len() as f32 * row_height(Tab::Todo)));
+    }
+}
+
 fn timer(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
     ui.card(r);
@@ -327,9 +357,9 @@ pub fn ago(st: &State, utc: i64) -> String {
     }
 }
 
-pub fn body(ui: &mut Ui) {
+pub fn body(ui: &mut Ui, list: Option<Tab>) {
     let (st, c) = (ui.st, ui.c);
-    let Some(t) = tab(st) else { return };
+    let Some(t) = list.or_else(|| tab(st)) else { return };
     let mut a = ui.p.area();
     let h = row_height(t);
     match t {

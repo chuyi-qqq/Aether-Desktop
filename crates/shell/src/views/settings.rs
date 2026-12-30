@@ -394,6 +394,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Pill => tr("Pill"),
         Island::Apps => tr("Apps"),
         Island::Performance => "性能监控",
+        Island::Workspace => "工具 Dock",
         Island::Memory => tr("Memory"),
         Island::Cpu => tr("Processor"),
         Island::Disk => tr("Disks"),
@@ -627,6 +628,7 @@ fn rows(l: &mut List, p: Page) {
         Page::Bar => {
             l.note("拖动空白处或按住 Alt 拖图标可移动整段。直接拖应用图标排序，按住 Ctrl 拖托盘图标排序。拖标题栏可移动设置窗口。");
             l.section("Dock 快捷入口");
+            l.toggle("工具 Dock", "独立显示剪贴板历史、专注计时与待办，可沿底栏拖动排序", cfg.bar.order.contains(&Island::Workspace), |c| c.bar.toggle_workspace());
             l.toggle("输入法指示器", "单击选择 Windows 已启用的输入法或键盘，支持单独切换中英", cfg.bar.input_indicator, |c| c.bar.input_indicator ^= true);
             if cfg.bar.input_indicator {
                 l.button("Windows 语言设置", "中键轮换输入法，右键打开语言设置 · EN 表示英文键盘", "打开", Act::Url("ms-settings:regionlanguage".into()));
@@ -679,7 +681,9 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("Drag islands along the bar to arrange them."));
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
             for i in Island::ALL.iter().copied().filter(|i| {
-                !i.fixed() && !matches!(i, Island::Tray | Island::Performance) && (!matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network) || cfg.bar.order.contains(i))
+                !i.fixed()
+                    && !matches!(i, Island::Tray | Island::Performance | Island::Workspace)
+                    && (!matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network) || cfg.bar.order.contains(i))
             }) {
                 let on = cfg.bar.order.contains(&i);
                 l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));

@@ -27,6 +27,8 @@ pub enum What {
     Home,
     Calendar,
     Player,
+    Focus,
+    Todos,
     Start,
     Code,
     /// What was copied, to choose from.

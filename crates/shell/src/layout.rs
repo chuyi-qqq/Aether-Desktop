@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! Where the islands of one screen go.
 use crate::state::State;
 use crate::ui::Ctx;
@@ -68,7 +68,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     } else if grown.is_none()
         && order.first() == Some(&Island::Pill)
         && (order.get(1) == Some(&Island::Apps) || order.get(1..3) == Some(&[Island::Performance, Island::Apps]))
-        && order.iter().all(|i| matches!(i, Island::Pill | Island::Apps | Island::Performance | Island::Status | Island::ShowDesktop | Island::Tray))
+        && order.iter().all(|i| matches!(i, Island::Pill | Island::Apps | Island::Performance | Island::Status | Island::ShowDesktop | Island::Tray | Island::Workspace))
     {
         if let (Some(a), Some(b), Some(dock)) = (placed.first(), placed.last(), placed.iter().find(|t| t.kind == Island::Apps)) {
             let (lo, hi) = (MARGIN - a.x, ctx.w - MARGIN - b.x - b.w);

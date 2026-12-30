@@ -19,7 +19,7 @@ pub fn widget_menu(i: smooth_core::config::Island) -> Act {
         I::Status => Control::Quick(Quick::Main),
         I::Tray => Control::Quick(Quick::Tray),
         I::Pill => Control::Module(Page::Home),
-        I::Apps => Control::Module(Page::Bar),
+        I::Apps | I::Workspace => Control::Module(Page::Bar),
     }
     .menu()
 }
@@ -32,6 +32,8 @@ pub fn background_menu(what: &What) -> Act {
         What::Home => Control::Module(Page::Home).menu(),
         What::Calendar => Control::Date.menu(),
         What::Player => Control::Media.menu(),
+        What::Focus => Control::Clock.menu(),
+        What::Todos => Control::Module(Page::Home).menu(),
         What::Start => Control::Start.menu(),
         What::Settings(p) => Control::Module(*p).menu(),
         What::Clips | What::Shot => Control::Clipboard.menu(),
@@ -65,9 +67,9 @@ fn secondary(act: &Act) -> Act {
         Act::RefreshQuota => Control::Module(Page::Ai),
         Act::ViewCodex | Act::CopyCode | Act::NotesClear | Act::Tab(Tab::Notes) => Control::Notifications,
         Act::NoteOpen(id) | Act::NoteDismiss(id) => Control::Note(*id),
-        Act::Timer(_) | Act::TimerStop | Act::TimerPause | Act::Focus => Control::Clock,
+        Act::Open(What::Focus) | Act::Toggle(What::Focus) | Act::Timer(_) | Act::TimerStop | Act::TimerPause | Act::Focus => Control::Clock,
         Act::TodoDone(n) | Act::TodoDelete(n) => Control::Todo(*n),
-        Act::Tab(Tab::Todo) => Control::Module(Page::Home),
+        Act::Open(What::Todos) | Act::Toggle(What::Todos) | Act::Tab(Tab::Todo) => Control::Module(Page::Home),
         Act::Open(What::Calendar) | Act::Toggle(What::Calendar) | Act::Day(_) | Act::Month | Act::EventDelete(_) => Control::Date,
         Act::ScreenDay(_) => Control::TimeUsed,
         Act::Wallpaper(path) => Control::Wallpaper(Some(path.clone())),
@@ -76,7 +78,7 @@ fn secondary(act: &Act) -> Act {
         Act::Window(h) | Act::CloseWindow(h) => Control::Window(*h),
         Act::App(id) => return Act::Open(What::Menu(Menu::App(id.clone()))),
         Act::Launch(id) => return Act::Open(What::Menu(Menu::StartApp(id.clone()))),
-        Act::Tab(Tab::Stash) | Act::Open(What::Clips) | Act::StashClear | Act::Sort(_) => Control::Clipboard,
+        Act::Tab(Tab::Stash) | Act::Open(What::Clips) | Act::Toggle(What::Clips) | Act::StashClear | Act::Sort(_) => Control::Clipboard,
         Act::StashPin(id) | Act::StashCopy(id) | Act::StashDelete(id) | Act::Paste(id) => return Act::Open(What::Menu(Menu::Stash(*id))),
         Act::Edit(p) | Act::Reveal(p) if crate::device::local_file(p) => return Act::Open(What::Menu(Menu::File(p.clone()))),
         Act::Copy(_) => Control::Clipboard,

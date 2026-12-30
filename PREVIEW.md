@@ -2,6 +2,14 @@
 
 本版使用原生 Rust、Direct2D、DirectWrite 和 Windows Composition。保留 Smooth 上游署名与许可，见 [CREDITS.md](CREDITS.md)、[LICENSE](LICENSE) 和 [MODIFICATIONS.md](MODIFICATIONS.md)。参阅[本版更新说明](RELEASE.md)和[验证记录](VALIDATION.md)。
 
+## 工具 Dock
+
+「设置 → 桌面美化 → 底栏与托盘 → 工具 Dock」可以独立开关这组图标。新配置默认显示。沿用旧版自定义排列时，第一次开启会放到应用图标旁，可拖动整组。空间不足时底栏会优先保留应用。
+
+- 剪贴板图标打开完整的历史和搜索。隐藏工具 Dock 不会改变剪贴板记录或隐私设置。
+- 靶心图标打开专注与计时。选择时长后开始，可暂停、继续或结束。点计时中的胶囊也可直达此面板。
+- 清单图标打开待办，可添加、完成或删除。小点表示有未完成的任务，待办内容不会显示在 Dock 上。
+
 ## Dock 点击操作
 
 - 单击时间或日期，直接打开日历和日程。点击月份切换月历和周历，选中日期即可添加日程。右键时钟可调整 Windows 日期和时间。

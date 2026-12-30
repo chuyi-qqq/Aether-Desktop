@@ -57,7 +57,7 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
 /// The island that normally expands, even when the panel is set to float.
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
-        What::Home | What::Player | What::Start | What::Code | What::Clips | What::Shot => Some(Island::Pill),
+        What::Home | What::Player | What::Focus | What::Todos | What::Start | What::Code | What::Clips | What::Shot => Some(Island::Pill),
         What::Calendar | What::Quick(_) => Some(Island::Status),
         _ => None,
     }
@@ -450,7 +450,7 @@ impl Overlay {
             match (slot.as_mut(), want) {
                 (Some(s), Some(p)) => {
                     let r = rect_of(&p);
-                    let jump = (matches!(p.what, What::Menu(_)) && s.what != p.what) || (matches!(p.what, What::Settings(_)) && shown.sheet_drag.is_some());
+                    let jump = (matches!(p.what, What::Menu(_) | What::Quick(Quick::Main)) && s.what != p.what) || (matches!(p.what, What::Settings(_)) && shown.sheet_drag.is_some());
                     // From one app to the next the pointer is waiting for the pictures.
                     let quick = s.what == p.what || matches!((&s.what, &p.what), (What::Windows(_), What::Windows(_)));
                     s.update(&cx, &p.what, r, dirty, if jump { None } else { motion.follow().filter(|_| quick).or(motion.panel()) })?;
@@ -462,12 +462,12 @@ impl Overlay {
                             && s.what == p.what
                             && s.glass.leaving()
                             && s.glass.anchor() == anchor
-                            && matches!(p.what, What::Start | What::Settings(_) | What::Home | What::Calendar | What::Player | What::Quick(_))
+                            && matches!(p.what, What::Start | What::Settings(_) | What::Home | What::Calendar | What::Player | What::Focus | What::Todos | What::Clips | What::Quick(_))
                     });
                     let s = if let Some(i) = reuse {
                         let (mut s, _) = self.leaving.remove(i);
                         self.panels.Children()?.Remove(&s.glass.root)?;
-                        s.update(&cx, &p.what, r, views::topic::ALL, motion.panel())?;
+                        s.update(&cx, &p.what, r, views::topic::ALL, motion.panel().filter(|_| !matches!(p.what, What::Quick(_))))?;
                         s.page.reopen(&cx, &p.what)?;
                         s
                     } else {
@@ -479,7 +479,12 @@ impl Overlay {
                         _ if anchor == (0.5, 0.5) => (r.cx(), r.cy()),
                         _ => (p.from.cx(), if anchor.1 == 1.0 { r.bottom() } else { r.y }),
                     };
-                    let time = if p.what == What::Switcher { motion.popover().mul_f32(0.6) } else { motion.popover() };
+                    // Keep quick controls at their final pixel positions from the first frame.
+                    let time = match p.what {
+                        What::Quick(_) => Duration::ZERO,
+                        What::Switcher => motion.popover().mul_f32(0.6),
+                        _ => motion.popover(),
+                    };
                     s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
                     *slot = Some(s);
                 }
@@ -1253,6 +1258,18 @@ mod tests {
                 })
                 .unwrap()?;
             screen.refresh(&st, motion, &Shown::default(), views::topic::ALL)?;
+            if st.cfg.bar.floating_panels {
+                let animated = Motion::default();
+                shown.panel = Some(Panel { what: What::Quick(Quick::Main), from: status, monitor: m.id });
+                screen.refresh(&st, animated, &shown, views::topic::ALL)?;
+                let root = screen.pop.as_ref().unwrap().glass.root.clone();
+                screen.refresh(&st, animated, &Shown::default(), views::topic::ALL)?;
+                screen.refresh(&st, animated, &shown, views::topic::ALL)?;
+                let reopened = &screen.pop.as_ref().unwrap().glass;
+                assert_eq!(root, reopened.root);
+                assert!(reopened.visible() && !reopened.leaving());
+                assert_eq!(reopened.root.Opacity()?, 1.);
+            }
         }
         Ok(())
     }

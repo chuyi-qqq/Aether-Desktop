@@ -1800,7 +1800,7 @@ impl App {
             self.shown = Shown::default();
             self.hover = None;
             self.pointer = None;
-            self.focus = None;
+            self.show_focus(None);
             self.focus_tray = false;
             self.revealed = None;
             self.before = 0;
@@ -1978,6 +1978,7 @@ impl App {
         let island = match &what {
             What::Widget(i) => *i,
             What::Calendar | What::Weather | What::Quick(_) => Island::Status,
+            What::Clips | What::Focus | What::Todos if self.st.cfg.bar.order.contains(&Island::Workspace) => Island::Workspace,
             What::Home if self.st.cfg.bar.dual() => Island::Status,
             What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
             What::Windows(_) => Island::Apps,
@@ -2000,7 +2001,7 @@ impl App {
         self.passing = None;
         self.shown.tip = None;
         self.st.monitor = monitor;
-        self.focus = None;
+        self.show_focus(None);
         self.set_field(None);
         if fresh {
             self.switch_cursor = matches!(what, What::Switcher).then(|| self.pointer());
@@ -2132,7 +2133,7 @@ impl App {
             self.set(|c| c.general.welcomed = true);
         }
         let _ = self.to.audio.send(audio::Cmd::Watch(false));
-        self.focus = None;
+        self.show_focus(None);
         self.soft = false;
         self.switch_cursor = None;
         self.dirty |= topic::VIEW;
@@ -2162,7 +2163,7 @@ impl App {
                     }
                 }
             }
-            self.focus = None;
+            self.show_focus(None);
             self.dirty |= topic::VIEW;
         }
     }
@@ -2177,7 +2178,7 @@ impl App {
         self.clear_tray_menu();
         self.shown.tip = None;
         self.cancel(Tick::Tip);
-        self.focus = None;
+        self.show_focus(None);
         if what == What::Menu(Menu::Input) {
             if self.panel().is_some() {
                 // Keep the original app as the return target when coming from another Aether panel.

@@ -53,6 +53,8 @@ pub fn title(st: &State, w: &What) -> String {
         What::Home => tr("Home").into(),
         What::Calendar => tr("Calendar").into(),
         What::Player => "媒体播放".into(),
+        What::Focus => "专注与计时".into(),
+        What::Todos => tr("To do").into(),
         What::CodexDone => "Codex 任务已完成".into(),
         What::Start => tr("Start").into(),
         What::Code => tr("Login code").into(),
@@ -80,6 +82,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Status) => INPUT | CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY | TRAY | ICONS,
         What::Island(I::Tray) => TRAY | ICONS | APPS,
         What::Island(I::ShowDesktop) => 0,
+        What::Island(I::Workspace) => LISTS | TIMER,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::Performance | I::Memory | I::Cpu | I::Disk | I::Network) => STATS,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
@@ -91,6 +94,8 @@ pub fn topics(w: &What) -> u32 {
         What::Home => TIMER | NOTES | ICONS | CLOCK | LISTS | EDIT | VIEW,
         What::Calendar => AGENDA | CLOCK | EDIT | VIEW,
         What::Player => MEDIA | APPS | ICONS | VIEW,
+        What::Focus => TIMER | EDIT | VIEW,
+        What::Todos => LISTS | EDIT | VIEW,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
@@ -173,6 +178,8 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Home => home::size(st, ctx),
         What::Calendar => home::calendar_size(st, ctx),
         What::Player => (408., 116.),
+        What::Focus => (456., 130.),
+        What::Todos => home::todos_size(st, ctx),
         What::Start => start::size(st, ctx),
         What::Code => bar::CODE_SIZE,
         What::Clips => clips::size(ctx),
@@ -217,6 +224,8 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Home => home::draw(ui),
         What::Calendar => home::draw_calendar(ui),
         What::Player => home::player(ui),
+        What::Focus => home::focus(ui),
+        What::Todos => home::todos(ui),
         What::Start => start::draw(ui),
         What::Code => bar::code(ui),
         What::Clips => clips::draw(ui),
@@ -240,7 +249,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
 }
 
 fn complete_menu(ui: &mut Ui, w: &What) {
-    if !matches!(w, What::Settings(_) | What::Widget(_) | What::Home | What::Calendar | What::Player | What::Clips | What::Start | What::Shot | What::Quick(_)) {
+    if !matches!(w, What::Settings(_) | What::Widget(_) | What::Home | What::Calendar | What::Player | What::Focus | What::Todos | What::Clips | What::Start | What::Shot | What::Quick(_)) {
         return;
     }
     for s in &mut ui.out.spots {
@@ -254,7 +263,8 @@ fn complete_menu(ui: &mut Ui, w: &What) {
 pub fn body(ui: &mut Ui, w: &What) {
     match w {
         What::Menu(Menu::Input) => menu::input_body(ui),
-        What::Home => home::body(ui),
+        What::Home => home::body(ui, None),
+        What::Todos => home::body(ui, Some(Tab::Todo)),
         What::Start => start::body(ui),
         What::Clips => clips::body(ui),
         What::Quick(q) => quick::body(ui, *q),

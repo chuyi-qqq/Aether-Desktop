@@ -149,6 +149,9 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Calendar
         }
         "player" => What::Player,
+        "workspace" => What::Island(Island::Workspace),
+        "focus" => What::Focus,
+        "todos" => What::Todos,
         "notes" => {
             st.tab = Tab::Notes;
             What::Home
@@ -756,7 +759,7 @@ mod control_tests {
         let mut count = 0;
         for (w, h) in [(1366., 768.), (1280., 720.), (1093., 614.), (1024., 576.), (911., 512.), (960., 540.), (853., 480.), (768., 432.), (640., 360.)] {
             let ctx = Ctx { tools: true, apps: 4, monitor: 1, w, h };
-            for name in ["start", "search", "month", "week", "player", "home", "wifi", "sound", "bluetooth", "quick", "mixer", "tray", "power", "clips", "settings"] {
+            for name in ["start", "search", "month", "week", "player", "focus", "todos", "home", "wifi", "sound", "bluetooth", "quick", "mixer", "tray", "power", "clips", "settings"] {
                 let mut st = demo(true, None, None);
                 st.cfg.bar = Default::default();
                 st.cfg.home = Default::default();
@@ -800,6 +803,14 @@ mod control_tests {
                         "player" => {
                             assert!(spots.iter().any(|s| matches!(s.act, Act::Media(os::media::Cmd::Toggle))));
                             assert!(!spots.iter().any(|s| matches!(s.act, Act::Day(_) | Act::Tab(_) | Act::Timer(_) | Act::TimerPause)));
+                        }
+                        "todos" => {
+                            assert!(spots.iter().any(|s| matches!(s.act, Act::Field(Field::Todo))));
+                            assert!(ui.out.body.is_some());
+                        }
+                        "focus" => {
+                            assert!(spots.iter().any(|s| matches!(s.act, Act::Focus | Act::TimerPause)));
+                            assert!(!spots.iter().any(|s| matches!(s.act, Act::Tab(_) | Act::Day(_))));
                         }
                         "home" => {
                             assert!(spots.iter().any(|s| matches!(s.act, Act::Open(What::Calendar))));
@@ -964,6 +975,8 @@ mod control_tests {
                     "month",
                     "week",
                     "player",
+                    "focus",
+                    "todos",
                     "notes",
                     "switcher",
                     "windows",
@@ -1023,6 +1036,16 @@ mod control_tests {
                     gfx.offscreen((width * scale).ceil() as u32, (height * scale).ceil() as u32, scale, |p| {
                         let mut ui = Ui::new(p, &st, ctx);
                         views::draw(&mut ui, &v);
+                        if v == What::Island(Island::Workspace) {
+                            let spots = &ui.out.spots;
+                            assert_eq!(spots.len(), 3);
+                            for (index, target) in [What::Clips, What::Focus, What::Todos].into_iter().enumerate() {
+                                let spot = &spots[index];
+                                assert!(matches!(&spot.act, Act::Toggle(panel) if *panel == target));
+                                assert!(spot.r.w >= 32. && spot.r.h >= 32.);
+                                assert!(index == 0 || spots[index - 1].r.right() <= spot.r.x);
+                            }
+                        }
                         if v == What::Island(Island::Status) {
                             let spots = &ui.out.spots;
                             let clock = spots.iter().find(|s| matches!(s.alt, Act::Open(What::Menu(Menu::Control(Control::Date))))).unwrap();

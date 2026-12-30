@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! The mouse and the keyboard.
 use crate::acts::At;
 use crate::app::{App, Tick};
@@ -1109,6 +1109,7 @@ impl App {
             }
         }
         self.focus = f;
+        self.focus_name.clear();
         if let Some((w, slot, p)) = f {
             if let Some(n) = self.index(w) {
                 let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.focus(cx, &s.what.clone(), Some(p)));
