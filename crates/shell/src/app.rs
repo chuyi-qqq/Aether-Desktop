@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-30, based on Smooth 0.6.0.
 //! The program: one thread that waits, hears what happened, changes the state and repaints
 //! what the change touched. Between events it sleeps.
 use crate::icons::FACE;
@@ -138,7 +138,7 @@ struct Passing {
 }
 
 pub struct Services {
-    pub indicator: std::sync::mpsc::SyncSender<crate::indicator::Request>,
+    pub indicator: crate::indicator::Service,
     pub audio: Sender<audio::Cmd>,
     pub media: Sender<media::Cmd>,
     pub net: Sender<net::Cmd>,
@@ -563,9 +563,21 @@ impl App {
             self.cancel(Tick::Lyric)
         }
     }
+    fn input_visible(&self) -> bool {
+        self.st.cfg.bar.input_indicator && self.on_bar(Island::Status) && !self.run.hands_off
+    }
+    pub fn input_hint(&mut self) {
+        if self.input_visible() {
+            self.to.indicator.request(crate::indicator::Request::Read);
+            // IMM status may lag the switch event, especially during a focus handoff.
+            self.after(Tick::Indicator, 48);
+        }
+    }
     fn demand(&mut self) {
         self.lyric_timer();
-        if self.st.cfg.bar.input_indicator && self.on_bar(Island::Status) && !self.run.hands_off {
+        let input = self.input_visible();
+        self.to.indicator.enable(input, &self.link);
+        if input {
             if !self.waiting(Tick::Indicator) {
                 self.after(Tick::Indicator, 1);
             }
@@ -703,8 +715,8 @@ impl App {
                 }
             }
             Tick::Indicator => {
-                if self.st.cfg.bar.input_indicator && self.on_bar(Island::Status) && !self.run.hands_off {
-                    let _ = self.to.indicator.try_send(crate::indicator::Request::Read);
+                if self.input_visible() {
+                    self.to.indicator.request(crate::indicator::Request::Read);
                     self.after(Tick::Indicator, 450);
                 }
             }
@@ -938,6 +950,9 @@ impl App {
                 }
             }
             Ev::Settings(what) => {
+                if self.input_visible() {
+                    self.to.indicator.request(crate::indicator::Request::Refresh);
+                }
                 // SPI_SETDESKWALLPAPER
                 if what == 0x14 {
                     self.wallpaper();
@@ -953,6 +968,7 @@ impl App {
             }
             Ev::Display => self.after(Tick::Display, 400),
             Ev::Resumed => {
+                tray::resumed();
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);
                 for t in [Tick::Weather, Tick::Calendars, Tick::Github] {
@@ -963,6 +979,9 @@ impl App {
                 self.refresh_power();
             }
             Ev::Visible(on) => {
+                if on && !self.visible {
+                    tray::resumed();
+                }
                 self.screen_time();
                 self.visible = on;
                 self.dirty |= topic::CLOCK;
@@ -1004,6 +1023,11 @@ impl App {
     fn shell(&mut self, code: u32, h: isize) {
         if self.game {
             self.after(Tick::Windows, 120);
+            return;
+        }
+        if code == 8 {
+            // HSHELL_LANGUAGE
+            self.input_hint();
             return;
         }
         const ACTIVATED: [u32; 2] = [4, 0x8004];
@@ -1105,6 +1129,9 @@ impl App {
     }
 
     pub fn message(&mut self, m: Msg) {
+        if matches!(m, Msg::Key(keys::Key::InputHint)) {
+            return self.input_hint();
+        }
         if matches!(m, Msg::Key(_) | Msg::Windows(wins::Change::Foreground)) {
             self.check_game(wins::foreground());
         }
@@ -1146,10 +1173,15 @@ impl App {
                     self.dirty |= topic::VIEW;
                 }
             }
-            Msg::InputFailed(reason) => self.say("输入法", reason),
+            Msg::InputHint => self.input_hint(),
+            Msg::InputFailed(reason) => {
+                if self.input_visible() {
+                    self.say("输入法", reason)
+                }
+            }
             Msg::Indicator(label) => {
                 st.indicator = label;
-                self.dirty |= topic::CLOCK;
+                self.dirty |= topic::INPUT;
             }
             Msg::Reference(token, data) => {
                 if st.lyrics.accept_reference(&token, data) {
@@ -1236,6 +1268,7 @@ impl App {
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
+                self.input_hint();
                 if !self.game {
                     self.tray_foreground(false);
                 }
@@ -2120,6 +2153,7 @@ impl App {
     pub fn close_menu(&mut self) {
         if let Some(menu) = self.shown.menu.take() {
             if menu.what == What::Menu(Menu::Input) && !self.run.hands_off {
+                self.to.indicator.menu(false);
                 let target = std::mem::take(&mut self.before);
                 if !self.game && target != 0 && wins::exists(target) && self.screens.iter().any(|s| s.input == wins::foreground()) {
                     unsafe {
@@ -2151,7 +2185,8 @@ impl App {
                 self.before = before;
             }
             if !self.run.hands_off {
-                let _ = self.to.indicator.try_send(crate::indicator::Request::Refresh);
+                self.to.indicator.menu(true);
+                self.to.indicator.request(crate::indicator::Request::Refresh);
             }
         }
         self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0) });
@@ -2305,6 +2340,12 @@ impl App {
             tray::Event::Icons(v) => {
                 if self.st.tray == v {
                     return;
+                }
+                if let Some((i, _)) = self.tray_click {
+                    let at = |list: &[tray::Icon]| list.get(i).map(|t| (t.hwnd, t.uid));
+                    if at(&self.st.tray) != at(&v) {
+                        self.tray_click = None;
+                    }
                 }
                 let mut icons = self.st.icons.borrow_mut();
                 for i in v.len()..self.st.tray.len() {
@@ -2661,6 +2702,7 @@ mod tests {
         app.covered.clear();
         app.aside();
         assert!(app.screens[0].side.shows(Island::Apps));
+        exercise_qq_tray(&mut app);
         exercise_input_menu(&mut app);
         exercise_drag(&mut app);
         exercise_settings_search(&mut app);
@@ -2786,6 +2828,45 @@ mod tests {
         app.input(Ev::Key(VK_ESCAPE.0));
         assert!(app.st.draft(field).is_empty() && app.st.search_return.is_none());
         app.close(false);
+    }
+    fn exercise_qq_tray(app: &mut App) {
+        let mut a = tray::Icon::default();
+        a.hwnd = 101;
+        a.uid = 3;
+        a.pin_key = "app:qq:3".into();
+        let image = |bgra: [u8; 4]| os::image::Pixels { w: 16, h: 16, bgra: bgra.repeat(256) }.into();
+        a.image = Some(image([40, 40, 40, 255]));
+        let mut b = a.clone();
+        b.hwnd = 102;
+        b.image = Some(image([12, 30, 210, 255]));
+        let bar = app.st.cfg.bar.clone();
+        app.st.cfg.bar.toggle_tray_pin(&a.pin_key);
+        app.tray(tray::Event::Icons(vec![a.clone(), b.clone()]));
+        app.refresh(topic::ALL);
+        let out = &app.screens[0].surface(Slot::Bar(Island::Tray)).unwrap().page.out;
+        assert_eq!(out.spots.len(), 2);
+        assert_eq!(out.sprites.len(), 2);
+        assert_ne!(out.sprites[0].key, out.sprites[1].key);
+        for (n, s) in out.spots.iter().enumerate() {
+            assert!(matches!(s.act, Act::Tray(i) if i == n));
+            assert!(matches!(s.alt, Act::TrayMenu(i) if i == n));
+        }
+        let old = app.st.icon("tray:0").unwrap();
+        let other = app.st.icon("tray:1").unwrap();
+        app.tray_click = Some((0, Instant::now()));
+        a.image = Some(image([150, 220, 30, 255]));
+        app.tray(tray::Event::Icons(vec![a, b.clone()]));
+        assert!(app.tray_click.is_some());
+        app.refresh(topic::TRAY);
+        assert_ne!(old.bgra, app.st.icon("tray:0").unwrap().bgra);
+        assert!(std::rc::Rc::ptr_eq(&other, &app.st.icon("tray:1").unwrap()));
+        app.tray(tray::Event::Icons(vec![b]));
+        assert!(app.tray_click.is_none());
+        assert_eq!(app.st.icon("tray:0").unwrap().bgra, other.bgra);
+        assert!(app.st.icon("tray:1").is_none());
+        app.tray(tray::Event::Icons(vec![]));
+        app.st.cfg.bar = bar;
+        app.refresh(topic::ALL);
     }
     fn exercise_drag(app: &mut App) {
         use crate::win::Button;

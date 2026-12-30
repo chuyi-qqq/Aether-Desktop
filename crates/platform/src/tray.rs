@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-28, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-30, based on Smooth 0.6.0.
 //! Notification-area icons. Programs send them to whatever window is called `Shell_TrayWnd`;
 //! this one stands in front of Explorer's, keeps a copy, and passes every message on.
 use crate::image::{self, Pixels};
@@ -6,7 +6,7 @@ use crate::util::{hwnd, id, text};
 use crate::Post;
 use std::cell::RefCell;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows::core::*;
@@ -29,6 +29,8 @@ pub struct Icon {
     pub tip: String,
     pub image: Option<Arc<Pixels>>,
     qq: Option<QqFrames>,
+    owner: u32,
+    verify_qq: bool,
     // Keep a fingerprint, not a second copy of a potentially private frame.
     first_frame: Option<u64>,
     pub changed_frame: bool,
@@ -55,9 +57,13 @@ fn qq_fallback(owner: isize) -> Option<Arc<Pixels>> {
     })
 }
 
+fn qq_path(path: &str) -> bool {
+    path.rsplit(['/', '\\']).next().is_some_and(|exe| exe.eq_ignore_ascii_case("qq.exe") || exe.eq_ignore_ascii_case("qqnt.exe"))
+}
+
 fn qq_executable_icon(owner: isize) -> Option<Arc<Pixels>> {
     let path = crate::util::process_path(window_pid(owner))?;
-    if !matches!(crate::util::file_stem(&path).to_ascii_lowercase().as_str(), "qq" | "qqnt") || path.starts_with(r"\\") {
+    if !qq_path(&path) || path.starts_with(r"\\") {
         return None;
     }
     unsafe {
@@ -78,19 +84,21 @@ fn snapshot(icons: &[Icon]) -> Vec<Icon> {
 
 impl Icon {
     fn public_copy(&self) -> Self {
-        Self { qq: None, ..self.clone() }
+        Self { qq: None, verify_qq: false, ..self.clone() }
     }
 
-    fn is_qq(&self) -> bool {
-        self.pin_key.starts_with("app:qq:") || self.pin_key.starts_with("app:qqnt:")
+    pub fn is_qq(&self) -> bool {
+        self.pin_key.starts_with("app:qq:") || self.pin_key.starts_with("app:qqnt:") || self.art_key.as_deref().and_then(|s| s.strip_prefix("tray-art:")).is_some_and(qq_path)
     }
 
     fn frame(&mut self, pixels: Option<Pixels>, now: Instant) {
         let Some(p) = pixels.filter(|p| p.bgra.as_chunks::<4>().0.iter().any(|px| px[3] > 12)) else {
-            if let Some(q) = &self.qq {
+            if let Some(q) = &mut self.qq {
+                // A blank can be the interval between two avatars. Keep the
+                // quiet timer running, even while displaying the old status.
+                q.last = now;
                 if let Some(idle) = &q.idle {
                     self.image = Some(idle.clone());
-                    self.qq = None;
                 }
             }
             return;
@@ -103,6 +111,8 @@ impl Icon {
                 self.qq.get_or_insert_with(|| QqFrames { idle: self.image.clone(), last: now }).last = now;
             } else {
                 self.qq = None;
+                // Grey is a reason to check, never evidence of presence.
+                self.verify_qq = px.iter().all(|&[b, g, r, a]| a < 128 || r.max(g).max(b) - r.min(g).min(b) < 24);
             }
         }
         let changed = self.image.as_deref() != Some(&p);
@@ -131,6 +141,7 @@ impl Icon {
             return false;
         };
         self.qq = None;
+        self.verify_qq = true;
         if self.image.as_ref() == Some(&idle) {
             return false;
         }
@@ -274,16 +285,21 @@ fn apply(list: &mut Vec<Icon>, r: &Request, image: impl Fn(isize) -> Option<Pixe
                 return None;
             }
             let i = at.unwrap_or_else(|| {
-                let path = crate::util::process_path(window_pid(r.hwnd));
-                let pin_key = pin_key(r, by_guid, path.as_deref());
-                let art_key = path.map(|p| Arc::from(format!("tray-art:{p}")));
-                list.push(Icon { hwnd: r.hwnd, uid: r.uid, guid, pin_key, art_key, ..Default::default() });
+                list.push(Icon { guid, ..Default::default() });
                 list.len() - 1
             });
             let before = list[i].public_copy();
             let o = &mut list[i];
-            // A program that names its icon by GUID may leave its window out of later requests.
-            // Keep the one we know, or the icon is taken for dead and removed.
+            if at.is_none() || (r.hwnd != 0 && (r.what == ADD || r.hwnd != o.hwnd)) {
+                let owner = window_pid(r.hwnd);
+                if at.is_none() || owner != o.owner {
+                    let path = crate::util::process_path(owner);
+                    let pin_key = pin_key(r, by_guid, path.as_deref());
+                    let art_key = path.map(|p| Arc::from(format!("tray-art:{p}")));
+                    *o = Icon { guid, owner, pin_key, art_key, ..Default::default() };
+                }
+            }
+            // A program that names its icon by GUID may omit the window on updates.
             if r.hwnd != 0 {
                 (o.hwnd, o.uid) = (r.hwnd, r.uid);
             }
@@ -300,12 +316,15 @@ fn apply(list: &mut Vec<Icon>, r: &Request, image: impl Fn(isize) -> Option<Pixe
             if r.what == ADD && o.is_qq() {
                 o.qq = None;
                 o.image = None;
+                o.verify_qq = true;
             }
             if r.flags & NIF_ICON.0 != 0 {
                 if r.hicon == 0 {
                     o.frame(None, Instant::now());
                 } else if let Some(p) = image(r.hicon) {
                     o.frame(Some(p), Instant::now());
+                } else if o.is_qq() {
+                    o.verify_qq = true;
                 }
             }
             if r.flags & NIF_STATE.0 != 0 && r.mask & NIS_HIDDEN.0 != 0 {
@@ -345,7 +364,7 @@ impl Restart {
     }
 
     /// Once the new taskbar has settled, ask only owners whose icons never came back.
-    fn tick(&mut self, bar: isize, in_front: bool, icons: &[Icon], pid: impl Fn(isize) -> u32) -> Vec<isize> {
+    fn tick(&mut self, bar: isize, in_front: bool, icons: &[Icon], pid: impl Fn(isize) -> u32) -> Vec<(isize, u32)> {
         if bar != self.bar {
             self.bar = bar;
             self.wait = 2;
@@ -364,11 +383,67 @@ impl Restart {
             if bar == 0 || !in_front || icons.iter().any(|i| i.matches(r.guid, r.hwnd, r.uid)) {
                 continue;
             }
-            if !ask.contains(&r.hwnd) && pid(r.hwnd) == r.pid {
-                ask.push(r.hwnd);
+            if !ask.contains(&(r.hwnd, r.pid)) && pid(r.hwnd) == r.pid {
+                ask.push((r.hwnd, r.pid));
             }
         }
         ask
+    }
+}
+
+// Electron can delete and re-add its icon while replying to TaskbarCreated.
+// Keep the retry budget outside Icon, shared by all slots of one owner.
+#[derive(Default)]
+struct QqChecks(Vec<QqCheck>);
+
+#[derive(Default)]
+struct QqCheck {
+    hwnd: isize,
+    pid: u32,
+    last: Option<Instant>,
+    attempts: u8,
+    focused: bool,
+}
+
+impl QqChecks {
+    fn tick(&mut self, icons: &[Icon], now: Instant, foreground: u32, recovered: bool, ask: &mut Vec<(isize, u32)>) {
+        self.0.retain(|c| icons.iter().any(|i| i.hwnd == c.hwnd && i.owner == c.pid && i.is_qq()));
+        for icon in icons.iter().filter(|i| i.is_qq() && i.owner != 0 && !i.hidden) {
+            if !self.0.iter().any(|c| c.hwnd == icon.hwnd && c.pid == icon.owner) {
+                self.0.push(QqCheck { hwnd: icon.hwnd, pid: icon.owner, ..Default::default() });
+            }
+        }
+        for c in &mut self.0 {
+            let owned = || icons.iter().filter(|i| i.hwnd == c.hwnd && i.owner == c.pid && i.is_qq() && !i.hidden);
+            let focused = foreground == c.pid;
+            let activated = focused && !c.focused;
+            c.focused = focused;
+            if owned().any(|i| i.qq.is_some()) {
+                continue;
+            }
+            if !owned().any(|i| i.verify_qq) {
+                c.attempts = 0;
+                continue;
+            }
+            // Do not keep rearming a genuinely offline client when Explorer
+            // frequently raises its taskbar. A new foreground visit gets one check.
+            if c.attempts >= 3 && (activated || (recovered && c.last.is_none_or(|t| now.saturating_duration_since(t) >= Duration::from_secs(120)))) {
+                c.attempts = 2;
+            }
+            let interval = match c.attempts {
+                0 | 1 => Duration::from_secs(12),
+                2 => Duration::from_secs(45),
+                _ => continue,
+            };
+            if c.last.is_some_and(|t| now.saturating_duration_since(t) < interval) {
+                continue;
+            }
+            c.last = Some(now);
+            c.attempts += 1;
+            if !ask.contains(&(c.hwnd, c.pid)) {
+                ask.push((c.hwnd, c.pid));
+            }
+        }
     }
 }
 
@@ -376,9 +451,17 @@ struct Host {
     icons: Vec<Icon>,
     post: Post<Event>,
     restart: Restart,
+    checks: QqChecks,
+    interrupted: bool,
 }
 thread_local!(static HOST: RefCell<Option<Host>> = const { RefCell::new(None) });
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
+
+static RESUMED: AtomicBool = AtomicBool::new(false);
+
+pub fn resumed() {
+    RESUMED.store(true, Relaxed);
+}
 
 fn explorer() -> Option<HWND> {
     crate::taskbar::explorer_bars().into_iter().next()
@@ -519,6 +602,17 @@ unsafe fn lend_tasks(h: HWND) -> isize {
     }
 }
 
+fn request_icon(owner: isize, pid: u32) {
+    if pid != 0 && pid != std::process::id() && window_pid(owner) == pid {
+        unsafe {
+            let msg = RegisterWindowMessageW(w!("TaskbarCreated"));
+            if msg != 0 {
+                let _ = PostMessageW(Some(hwnd(owner)), msg, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
+}
+
 const RAISE: usize = 1;
 
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -563,7 +657,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 let bar = lend_tasks(h);
                 // Explorer raises its own window now and then; whoever is in front gets the icons.
                 let mut first = FindWindowW(w!("Shell_TrayWnd"), None).ok();
-                if first.is_some_and(|f| f != h) {
+                let displaced = first != Some(h);
+                if displaced {
                     let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                     first = FindWindowW(w!("Shell_TrayWnd"), None).ok();
                 }
@@ -571,20 +666,25 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 let dead = HOST.with_borrow_mut(|host| {
                     let host = host.as_mut()?;
                     let n = host.icons.len();
-                    host.icons.retain(|i| IsWindow(Some(hwnd(i.hwnd))).as_bool());
+                    host.icons.retain(|i| if i.is_qq() && i.owner != 0 { window_pid(i.hwnd) == i.owner } else { IsWindow(Some(hwnd(i.hwnd))).as_bool() });
+                    host.interrupted |= RESUMED.swap(false, Relaxed) || displaced || host.restart.bar != bar;
                     ask = host.restart.tick(bar, first == Some(h), &host.icons, window_pid);
                     let now = Instant::now();
                     let mut changed = n != host.icons.len();
                     for icon in &mut host.icons {
                         changed |= icon.settle_qq(now, qq_fallback);
                     }
+                    if bar != 0 && first == Some(h) && host.restart.wait == 0 {
+                        let foreground = if host.icons.iter().any(|i| i.verify_qq) { window_pid(id(GetForegroundWindow())) } else { 0 };
+                        host.checks.tick(&host.icons, now, foreground, std::mem::take(&mut host.interrupted), &mut ask);
+                    }
                     changed.then(|| (host.post.clone(), snapshot(&host.icons)))
                 });
                 if let Some((p, i)) = dead {
                     p(Event::Icons(i));
                 }
-                for owner in ask {
-                    let _ = PostMessageW(Some(hwnd(owner)), RegisterWindowMessageW(w!("TaskbarCreated")), WPARAM(0), LPARAM(0));
+                for (owner, pid) in ask {
+                    request_icon(owner, pid);
                 }
                 LRESULT(0)
             }
@@ -613,7 +713,7 @@ pub fn start(post: Post<Event>) {
         let Ok(hi) = GetModuleHandleW(None) else { return };
         let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi.into(), lpszClassName: w!("Shell_TrayWnd"), ..Default::default() };
         RegisterClassW(&wc);
-        HOST.set(Some(Host { icons: vec![], post, restart: Restart::default() }));
+        HOST.set(Some(Host { icons: vec![], post, restart: Restart::default(), checks: QqChecks::default(), interrupted: false }));
         let Ok(h) = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("Shell_TrayWnd"), None, WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None) else { return };
         // Programs look for the notification area inside.
         let _ = CreateWindowExW(Default::default(), w!("Static"), None, WS_CHILD, 0, 0, 0, 0, Some(h), None, Some(hi.into()), None);
@@ -664,7 +764,7 @@ pub enum Click {
 /// Tell the icon's owner it was clicked at a point on screen. `place`: where the icon itself is.
 pub fn click(i: &Icon, c: Click, x: i32, y: i32, place: RECT) {
     unsafe {
-        if i.callback == 0 || !IsWindow(Some(hwnd(i.hwnd))).as_bool() {
+        if i.callback == 0 || !IsWindow(Some(hwnd(i.hwnd))).as_bool() || (i.owner != 0 && window_pid(i.hwnd) != i.owner) {
             return;
         }
         *CLICKED.lock().unwrap() = Some(Clicked { hwnd: i.hwnd, uid: i.uid, guid: i.guid, place });
@@ -775,6 +875,109 @@ mod tests {
     }
     fn qq() -> Icon {
         Icon { pin_key: "app:qq:3".into(), hwnd: 101, uid: 3, ..Default::default() }
+    }
+
+    fn status(online: bool) -> Pixels {
+        let mut bgra = [44, 44, 44, 255].repeat(24 * 24);
+        bgra[..48].fill(0);
+        if online {
+            bgra[1200..1204].copy_from_slice(&[10, 40, 210, 255]);
+            bgra[1852..1856].copy_from_slice(&[150, 220, 30, 255]);
+        }
+        Pixels { w: 24, h: 24, bgra }
+    }
+
+    fn pending(checks: &mut QqChecks, icons: &[Icon], time: Instant) -> Vec<(isize, u32)> {
+        let mut ask = vec![];
+        checks.tick(icons, time, 0, false, &mut ask);
+        ask
+    }
+
+    #[test]
+    fn qq_gray_registration_recovers_from_client_only() {
+        let mut i = Icon { owner: 77, ..qq() };
+        let mut checks = QqChecks::default();
+        let t = Instant::now();
+        i.frame(Some(status(false)), t);
+        assert_eq!(pending(&mut checks, std::slice::from_ref(&i), t), [(101, 77)]);
+        assert_eq!(i.image.as_deref(), Some(&status(false)), "a request must not paint a green badge");
+        i.frame(Some(status(true)), t);
+        assert_eq!(i.public_copy().image.as_deref(), Some(&status(true)));
+        assert!(pending(&mut checks, &[i], t + Duration::from_secs(500)).is_empty());
+    }
+
+    #[test]
+    fn qq_repeated_gray_readds_do_not_loop_and_new_activity_is_bounded() {
+        let mut checks = QqChecks::default();
+        let t = Instant::now();
+        let mut asks = vec![];
+        let mut i = Icon { owner: 77, ..qq() };
+        for secs in (0..=300).step_by(2) {
+            let now = t + Duration::from_secs(secs);
+            i.frame(Some(status(false)), now);
+            if !pending(&mut checks, std::slice::from_ref(&i), now).is_empty() {
+                asks.push(secs);
+                i = Icon { owner: 77, ..qq() };
+            }
+        }
+        assert_eq!(asks, [0, 12, 58]);
+        let mut ask = vec![];
+        checks.tick(std::slice::from_ref(&i), t + Duration::from_secs(302), 77, true, &mut ask);
+        assert_eq!(ask, [(101, 77)]);
+        ask.clear();
+        checks.tick(&[i], t + Duration::from_secs(362), 77, false, &mut ask);
+        assert!(ask.is_empty());
+    }
+
+    #[test]
+    fn qq_check_waits_for_quiet_even_between_avatar_flashes() {
+        let t = Instant::now();
+        let mut i = Icon { owner: 77, ..qq() };
+        let mut checks = QqChecks::default();
+        i.frame(Some(status(false)), t);
+        for dt in [0, 2, 4, 6] {
+            let now = t + Duration::from_secs(dt);
+            i.frame(pixel(2), now);
+            i.frame(None, now);
+            assert!(!i.settle_qq(now, |_| panic!()));
+            assert!(pending(&mut checks, std::slice::from_ref(&i), now).is_empty());
+            assert_eq!(i.image.as_deref(), Some(&status(false)));
+        }
+        let now = t + Duration::from_secs(10);
+        assert!(!i.settle_qq(now, |_| panic!()));
+        assert_eq!(pending(&mut checks, &[i], now), [(101, 77)]);
+    }
+
+    #[test]
+    fn qq_restored_colored_idle_is_also_checked_after_missing_status() {
+        let t = Instant::now();
+        let mut i = Icon { owner: 77, ..qq() };
+        let mut checks = QqChecks::default();
+        i.frame(Some(status(true)), t);
+        i.frame(pixel(2), t);
+        assert!(i.settle_qq(t + QUIET, |_| panic!()));
+        assert_eq!(pending(&mut checks, std::slice::from_ref(&i), t + QUIET), [(101, 77)]);
+        i.frame(Some(status(true)), t + QUIET);
+        assert!(pending(&mut checks, &[i], t + Duration::from_secs(90)).is_empty());
+    }
+
+    #[test]
+    fn qq_checks_are_per_owner_and_exclude_hidden_unrelated_and_removed_icons() {
+        let t = Instant::now();
+        let mut checks = QqChecks::default();
+        let mut a = Icon { owner: 77, ..qq() };
+        a.frame(Some(status(false)), t);
+        let b = Icon { uid: 4, ..a.clone() };
+        let mut c = Icon { hwnd: 102, owner: 78, pin_key: "guid:key".into(), art_key: Some(Arc::from(r"tray-art:C:\x\QQnt.Exe")), ..a.clone() };
+        c.frame(Some(status(false)), t);
+        let hidden = Icon { hidden: true, hwnd: 103, ..a.clone() };
+        let unrelated = Icon { hwnd: 104, pin_key: "app:notqq:3".into(), art_key: Some(Arc::from(r"tray-art:C:\x\NotQQ.exe")), ..a.clone() };
+        let unknown = Icon { owner: 0, hwnd: 105, ..a.clone() };
+        assert_eq!(pending(&mut checks, &[a.clone(), b, c, hidden, unrelated, unknown], t), [(101, 77), (102, 78)]);
+        let replacement = Icon { owner: 86, ..a };
+        assert_eq!(pending(&mut checks, &[replacement], t), [(101, 86)]);
+        assert!(pending(&mut checks, &[], t).is_empty());
+        assert!(checks.0.is_empty());
     }
 
     #[test]
@@ -1001,7 +1204,7 @@ mod tests {
         restart.remember(&Icon { guid: 456, ..icon }, owner);
         assert!(restart.tick(12, false, &list, owner).is_empty());
         assert!(restart.tick(12, true, &list, owner).is_empty());
-        assert_eq!(restart.tick(12, true, &list, owner), [42], "one message even for two icons");
+        assert_eq!(restart.tick(12, true, &list, owner), [(42, 7)], "one message even for two icons");
         assert!(restart.tick(12, true, &list, owner).is_empty());
     }
     #[test]

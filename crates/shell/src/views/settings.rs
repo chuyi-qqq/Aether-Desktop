@@ -627,7 +627,7 @@ fn rows(l: &mut List, p: Page) {
         Page::Bar => {
             l.note("拖动空白处或按住 Alt 拖图标可移动整段。直接拖应用图标排序，按住 Ctrl 拖托盘图标排序。拖标题栏可移动设置窗口。");
             l.section("Dock 快捷入口");
-            l.toggle("输入法指示器", "单击选择微信输入法、微软拼音或键盘，也可切换中英", cfg.bar.input_indicator, |c| c.bar.input_indicator ^= true);
+            l.toggle("输入法指示器", "单击选择 Windows 已启用的输入法或键盘，支持单独切换中英", cfg.bar.input_indicator, |c| c.bar.input_indicator ^= true);
             if cfg.bar.input_indicator {
                 l.button("Windows 语言设置", "中键轮换输入法，右键打开语言设置 · EN 表示英文键盘", "打开", Act::Url("ms-settings:regionlanguage".into()));
             }

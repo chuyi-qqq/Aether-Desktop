@@ -1207,6 +1207,7 @@ impl App {
             }
         };
         match k {
+            Key::InputHint => self.input_hint(),
             Key::Tasks if self.st.cfg.managers.task_key => self.open_manager(crate::manager::Kind::Tasks),
             Key::Tasks => (),
             Key::Win => toggle(self, What::Start, true),

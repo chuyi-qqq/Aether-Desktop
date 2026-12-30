@@ -40,6 +40,7 @@ pub mod topic {
     pub const PRIVACY: u32 = 1 << 20;
     pub const PILL: u32 = 1 << 21;
     pub const VIEW: u32 = 1 << 22;
+    pub const INPUT: u32 = 1 << 23;
     pub const PLAYERS: u32 = 1 << 24;
     pub const LAYOUT: u32 = 1 << 25;
     pub const ALL: u32 = u32::MAX;
@@ -74,7 +75,7 @@ pub fn topics(w: &What) -> u32 {
     use topic::*;
     match w {
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
-        What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY | TRAY | ICONS,
+        What::Island(I::Status) => INPUT | CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY | TRAY | ICONS,
         What::Island(I::Tray) => TRAY | ICONS | APPS,
         What::Island(I::ShowDesktop) => 0,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
@@ -99,7 +100,7 @@ pub fn topics(w: &What) -> u32 {
         What::Menu(Menu::App(_) | Menu::StartApp(_)) => VIEW | APPS,
         What::Menu(Menu::Stash(_)) => VIEW | LISTS,
         What::Menu(Menu::Tray(..) | Menu::Confirm(Confirm::TrayProcess(..))) => VIEW | TRAY,
-        What::Menu(Menu::Input) => VIEW | CLOCK,
+        What::Menu(Menu::Input) => VIEW | INPUT,
         What::Menu(_) => VIEW,
         What::Tip(_) | What::CodexDone => 0,
         What::Settings(Page::GameList) => VIEW | EDIT | APPS,

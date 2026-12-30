@@ -10,14 +10,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.1/Aether-Desktop-v0.5.0-preview.1-Windows-x64.zip"><strong>下载 Windows 版 ↓</strong></a>　·
-  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/tag/v0.5.0-preview.1">v0.5.0-preview.1 预发布</a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.2/Aether-Desktop-v0.5.0-preview.2-Windows-x64.zip"><strong>下载 Windows 版 ↓</strong></a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/tag/v0.5.0-preview.2">v0.5.0-preview.2 预发布</a>　·
   <a href="#快速上手">快速上手</a>　·
   <a href="RECOVERY.md">升级与恢复</a>　·
   <a href="https://github.com/chuyi-qqq/Aether-Desktop/issues">反馈问题</a>
 </p>
 
-**v0.5.0-preview.1 预览版**　单击 Dock 输入法指示器即可选微信输入法、微软拼音或美式键盘。中英文模式可以单独切换。现在也可以把本地歌词放到 Dock，选择单行、双行或逐字高亮。
+**v0.5.0-preview.2 预览版**　Dock 更快跟随 Windows 切换输入法，QQ 托盘图标过期时会请求客户端刷新。从终端或更新工具启动 Aether 后，关闭启动工具也能继续使用桌面和从 Dock 打开的普通应用。
 
 ![新版 Dock 左侧显示双行歌词，右侧显示微信输入法和中文模式](docs/images/dock-050.png)
 
@@ -43,7 +43,7 @@
 
 <img src="docs/images/input-050.png" width="288" alt="选择微信输入法、微软拼音或美式键盘，也可以切换当前输入法的中英文模式">
 
-单击输入法名称、模式标记或箭头打开列表，勾号标出当前项。中键轮换，右键打开 Windows 语言设置。「中」「英」代表当前中文输入法的模式，「EN」代表英文键盘。可在 **设置 → 桌面美化 → 底栏与托盘** 关闭指示器。
+单击输入法名称、模式标记或箭头，选择 Windows 已启用的输入法或键盘，勾号标出当前项。第三方输入法能否显示、切换中英文模式取决于它向 Windows 提供的信息。中键轮换，右键打开 Windows 语言设置。「中」「英」代表当前中文输入法的模式，「EN」代表英文键盘。可在 **设置 → 桌面美化 → 底栏与托盘** 关闭指示器。
 
 ## 换一种布局
 
@@ -57,8 +57,8 @@
 
 ## 快速上手
 
-1. 下载 [Windows x64 便携包](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.1/Aether-Desktop-v0.5.0-preview.1-Windows-x64.zip)，解压到可写目录。已有旧版请先看[迁移说明](RECOVERY.md)。
-2. 退出其他 Aether 副本。在 `v0.5.0-preview.1\体验版` 文件夹里打开 PowerShell，先试用。此模式保留 Windows 任务栏和系统快捷键。
+1. 下载 [Windows x64 便携包](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.2/Aether-Desktop-v0.5.0-preview.2-Windows-x64.zip)，解压到可写目录。已有旧版请先看[迁移说明](RECOVERY.md)。
+2. 退出其他 Aether 副本。在 `v0.5.0-preview.2\体验版` 文件夹里打开 PowerShell，先试用。此模式保留 Windows 任务栏和系统快捷键。
 
    ```powershell
    .\Aether.exe --try
@@ -69,11 +69,11 @@
 **保留设置与自启**　正常退出旧版，备份 `AetherData`，将副本放在新程序旁边。若新旧两版都使用同一父目录下的 `v版本号\体验版\Aether.exe` 结构，新版首次正常启动后会接续已开启的自启项。若旧版直接放在解压根目录，请先在旧版关闭自启，再在新版按需启用。Windows 已禁用的启动项保持禁用。
 
 > [!IMPORTANT]
-> **从 0.4.6 或更早版本升级**　如果旧版接管过目录、磁盘或“此电脑”，请在移动或删除旧程序前，用旧版设置关闭关联，或在原路径运行旧程序的 `--restore-folders`。退出后备份 `AetherData`，再把副本放到新程序旁边。0.5.0-preview.1 不会自动清理其他路径的关联。
+> **从 0.4.6 或更早版本升级**　如果旧版接管过目录、磁盘或“此电脑”，请在移动或删除旧程序前，用旧版设置关闭关联，或在原路径运行旧程序的 `--restore-folders`。退出后备份 `AetherData`，再把副本放到新程序旁边。0.5.0-preview.2 不会自动清理其他路径的关联。
 
 ### 文件管理和任务管理
 
-- **[Arke](https://github.com/Koimsurai/Arke)**　0.5.0-preview.1 仅保留启动偏好和只读状态检查。文件夹与 <kbd>Win</kbd> + <kbd>E</kbd> 由 Windows 或 Arke 管理。关闭 Aether 里的「优先使用 Arke」不会撤销 Arke 自己的系统接管。
+- **[Arke](https://github.com/Koimsurai/Arke)**　0.5.0-preview.2 仅保留启动偏好和只读状态检查。文件夹与 <kbd>Win</kbd> + <kbd>E</kbd> 由 Windows 或 Arke 管理。关闭 Aether 里的「优先使用 Arke」不会撤销 Arke 自己的系统接管。
 - **[Argus](https://github.com/Ray-lea/Argus)**　可从 Dock 打开任务管理或性能页。是否让 Aether 处理 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Esc</kbd> 可单独设置。
 
 两款应用均为可选项，各自安装和更新。未识别到安装版或无法创建进程时，Aether 请求 Windows 打开对应工具。若系统另有关联，Windows 仍可能转交给第三方。

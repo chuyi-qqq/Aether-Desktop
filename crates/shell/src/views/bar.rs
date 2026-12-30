@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-28, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-30, based on Smooth 0.6.0.
 //! The bar: the islands and the pill at rest.
 use crate::state::*;
 use crate::ui::*;
@@ -265,7 +265,29 @@ pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
 }
 
 fn pinned_tray(st: &State) -> impl Iterator<Item = usize> + '_ {
-    st.cfg.bar.tray_pins.iter().filter_map(|key| st.tray.iter().position(|t| t.available() && t.pin_key == *key))
+    st.cfg.bar.tray_pins.iter().flat_map(|key| {
+        // QQ instances can share the same executable and numeric icon ID.
+        // Keep one persistent pin but route each visible button to its own window.
+        let limit = if key.starts_with("app:qq:") || key.starts_with("app:qqnt:") { usize::MAX } else { 1 };
+        st.tray.iter().enumerate().filter_map(move |(i, t)| (t.available() && t.pin_key == *key).then_some(i)).take(limit)
+    })
+}
+
+#[test]
+fn one_qq_pin_keeps_each_visible_account_with_its_own_target() {
+    let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+    let mut st = State::new(Default::default(), look);
+    for (index, key) in ["app:qq:3", "app:other:3", "app:qq:3", "app:other:3"].into_iter().enumerate() {
+        let mut icon = smooth_platform::tray::Icon::default();
+        icon.hwnd = index as isize + 1;
+        icon.pin_key = key.into();
+        icon.image = Some(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
+        st.tray.push(icon);
+    }
+    st.cfg.bar.tray_pins = vec!["app:qq:3".into(), "app:other:3".into()];
+    assert_eq!(pinned_tray(&st).collect::<Vec<_>>(), [0, 2, 1]);
+    st.tray[0].hidden = true;
+    assert_eq!(pinned_tray(&st).collect::<Vec<_>>(), [2, 1]);
 }
 
 fn tray(f: &mut Flow, st: &State, ctx: Ctx) {

@@ -1,34 +1,31 @@
-# Aether Desktop v0.5.0-preview.1
+# Aether Desktop v0.5.0-preview.2
 
-Windows 11 x64 · 便携预览版 / Portable pre-release
+[**下载 Windows 11 x64 便携版**](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.2/Aether-Desktop-v0.5.0-preview.2-Windows-x64.zip) · [校验文件](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.2/SHA256SUMS.txt) · [对应源码](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.2/Aether-Desktop-v0.5.0-preview.2-source.zip)
 
-## 简体中文
+## 本次修复
 
-**这次可以直接在 Dock 选输入法了。** 单击输入法名称或箭头，选择 Windows 已启用的微信输入法、微软拼音或美式键盘。勾选标记表示当前项。「中」「英」是中文输入法的两种模式，「EN」是英文键盘。中键轮换，右键打开语言设置。
+- **输入法切换更及时**　修复从 Dock 选择输入法时偶尔提示“请先选中要输入的窗口”、切换后指示器仍显示旧状态的问题。单击可选择 Windows 已启用的输入法或键盘，也可单独切换中英文模式。改进同名输入法、同一语言下多个输入法和传统键盘布局的识别。第三方输入法的模式显示与切换取决于它向 Windows 提供的信息。
+- **QQ 托盘图标刷新**　修复 QQ / QQNT 恢复在线或消息头像停止闪动后，Dock 可能一直显示旧图标的问题。Aether 只向对应的 QQ 窗口请求刷新，限制重试次数。若客户端仍返回灰色图标，Dock 会保留原样。多开时分别处理图标和点击，不读取聊天或更改登录状态。
+- **启动工具退出后桌面继续运行**　从终端、安装程序或更新工具启动时，Aether 交由 Windows 资源管理器启动，登录自启也使用这套流程。从 Dock 启动的普通应用优先通过资源管理器打开，避免启动工具退出时连带关闭。Arke 和 Argus 仍独立管理各自的系统接管。
 
-- **升级自启**　正常启动新版后，符合目录规则的旧版自启命令会指向新版。手动关闭、Windows 禁用和试用模式都会保留原状态。
-- **Dock 歌词**　在「效率工具 → 媒体与主页」开启媒体中心和 Dock 歌词，选择本地 LRC 目录。支持单行、双行、增强 LRC 逐字高亮及平滑滚动。网易云音乐最小化时无需打开它的桌面歌词。
-- **进度为零时**　可以从观察到的自然切歌开始估时，或开启「本地音频校时」并提供有权使用的同版同名 WAV、FLAC 或 MP3。校时使用本机播放输出的频谱，不保存录音，不联网下载歌词。没有可靠位置时显示曲名。混音、重复段和不同版本可能导致定位失败。
-- **设置和游戏**　布局页集中显示常用开关状态。Ctrl + F 搜索，方向键选择，Enter 跳转，Esc 返回。游戏保护生效后暂停输入法轮询、歌词刷新和校时。Arke 与 Argus 的系统接管仍由各自管理。
+## 升级和试用
 
-### 下载与升级
+1. 正常退出旧版，备份 `AetherData` 并保留旧版目录。将压缩包内的 `v0.5.0-preview.2` 文件夹放到旧版本文件夹旁边。把备份的副本放到新版 `体验版\Aether.exe` 旁，不要覆盖已有数据。
+2. 已按 `v版本号\体验版\Aether.exe` 结构存放的便携版，首次正常启动新版后可接续已开启的自启项。Windows 中已禁用的条目会保持禁用。其他目录结构和回退步骤见[升级与恢复](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.2/RECOVERY.md)。
+3. 初次试用可在程序目录运行 `.\Aether.exe --try`，保留 Windows 任务栏和快捷键。正常模式默认隐藏系统任务栏并接管部分快捷键，可在设置中选择「退出并恢复」。
 
-1. 下载 **Aether-Desktop-v0.5.0-preview.1-Windows-x64.zip**。建议用随附的 `SHA256SUMS.txt` 核对文件。解压至可写目录，保留 `v0.5.0-preview.1\体验版\Aether.exe` 这层结构。
-2. 升级前阅读[恢复说明](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.1/RECOVERY.md)。正常退出旧版，备份 `AetherData`，把副本放到新程序旁。保留旧版以便回退。自动接续自启要求新旧版本文件夹同级，且两版程序都放在各自的「体验版」中。旧版程序若直接放在解压根目录且已开启自启，请先在旧版关闭，升级后在新版重新开启。
-3. 初次使用可在程序目录运行 `.\Aether.exe --try`。退出试用后双击程序进入正常模式。正常模式默认隐藏系统任务栏并接管部分快捷键，设置左下角可「退出并恢复」。
+## 验证范围
 
-327 项常规测试通过。两款中文输入法与美式键盘在隔离进程内进行了跨线程切换，另有 300 个界面场景通过检查。尚未全面验证真实歌曲与人声的同步误差、高权限输入框、重新登录和多屏全屏游戏。反馈前请遮住账号、路径和消息内容。
+339 项常规测试和 8 项专项检查通过。专项覆盖输入法、游戏免打扰、界面绘制和临时注册表键上的自启迁移。修复期间在 Windows 上验证了微信输入法、微软拼音和美式键盘，以及 QQ 图标重报。普通启动和 `--startup` 两轮实测中，受控启动器退出后，Aether、守护进程和通过 Dock 打开的测试程序均继续运行。未重启 Windows，未覆盖全部第三方输入法、QQ 版本和应用启动器。
 
-[功能与使用限制](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.1/PREVIEW.md) · [验证记录](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.1/VALIDATION.md) · [完整改动](https://github.com/chuyi-qqq/Aether-Desktop/compare/v0.4.9-rc.1...v0.5.0-preview.1)
+[使用说明](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.2/PREVIEW.md) · [验证记录](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.2/VALIDATION.md) · [完整改动](https://github.com/chuyi-qqq/Aether-Desktop/compare/v0.5.0-preview.1...v0.5.0-preview.2)
 
 ## English
 
-- **Input switcher** — Click the Dock indicator to choose an enabled Windows input method, including WeType, Microsoft Pinyin and the US keyboard. Chinese and English modes have a separate menu action. Middle-click cycles through inputs.
-- **Local lyrics** — Choose one or two lines and use enhanced LRC for word highlighting. NetEase Cloud Music can stay minimized. When the Windows timeline is missing, Aether can estimate time after a track change or match playback against a local, authorized copy of the same recording. Mixing, repeated sections and different recordings can prevent a match. Lyrics and audio are not bundled.
-- **Settings and games** — Search settings with Ctrl + F and navigate results with the arrow keys. Game protection suspends lyric updates, audio matching and input polling. Arke and Argus retain independent control of their system integrations.
+- The Dock follows Windows input changes faster, handles focus changes more reliably and distinguishes more installed input methods and keyboard layouts. Chinese/English mode controls depend on support from the active input method.
+- Stale QQ and QQNT tray icons trigger a targeted refresh. Aether keeps the icon supplied by the client and routes clicks separately for each window.
+- Windows Explorer now starts Aether for normal launches and sign-in. The Dock also prefers Explorer for regular apps so they can stay open when the original launcher exits.
 
-Download the **Windows-x64.zip** asset and extract it to a writable folder. Quit the old version and back up `AetherData` before copying it next to the new executable. Keep the previous version. An enabled startup entry follows a normal upgrade when both versions use sibling `v…\体验版\Aether.exe` paths. For an old flat installation, turn off startup in that copy first and re-enable it in the new one. Run `.\Aether.exe --try` to preview alongside the Windows taskbar.
+Quit the old copy, back up `AetherData` and place a copy next to the new executable. Keep the two version folders side by side for sign-in migration. See the [English guide](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.2/README.en.md) for details.
 
-327 standard tests passed. Input switching was tested in an isolated process. Real-song alignment, elevated apps, Windows sign-in and multi-monitor fullscreen games still need broader testing. Some controls are in Chinese.
-
-Based on [Smooth](https://github.com/fursonek/smooth) by fursonek and contributors, released under GPL-3.0-only. The matching source ZIP, [credits](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.1/CREDITS.md), modification history and third-party notices accompany this release.
+Based on [Smooth](https://github.com/fursonek/smooth) by fursonek and contributors. Released under GPL-3.0-only. [Credits](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.2/CREDITS.md) · [Modifications](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.2/MODIFICATIONS.md) · [Third-party notices](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.2/THIRD_PARTY.md)

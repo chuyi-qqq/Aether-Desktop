@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod acts;
 mod aether;
@@ -73,7 +73,7 @@ fn main() {
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     smooth_core::i18n::set_language(util::system_look().language);
     match first {
-        "" | "--try" | "--startup" => run(first == "--try", first == "--startup"),
+        "" | "--try" | "--startup" | "--via-desktop" => run(first == "--try", first == "--startup", first == "--via-desktop" || arg(1) == "--via-desktop"),
         "--file-options" => device::show_files(arg(1), arg(2)),
         "--device-options" => device::show(arg(1), arg(2)),
         "--files" | "--folder" | "--tasks" | "--performance" => {
@@ -120,7 +120,7 @@ fn main() {
     }
 }
 
-fn run(trial: bool, startup: bool) {
+fn run(trial: bool, startup: bool, via_desktop: bool) {
     if !trial && gaming::busy_at_launch() {
         return;
     }
@@ -134,6 +134,20 @@ fn run(trial: bool, startup: bool) {
         unsafe {
             use windows::{core::w, Win32::UI::WindowsAndMessaging::*};
             MessageBoxW(None, w!("Smooth 正在运行。请先从 Smooth 设置中退出，避免两套任务栏同时接管桌面。"), w!("Aether Desktop"), MB_OK | MB_ICONINFORMATION);
+        }
+        return;
+    }
+    if guard::needs_desktop(trial, via_desktop, |k| std::env::var_os(k).is_some(), guard::from_desktop) {
+        // Running copies answer directly. Otherwise only the desktop copy
+        // may take the mutex, replace the taskbar or start the watcher.
+        if !startup && win::there() && win::call(win::Call::Show).is_some() {
+            return;
+        }
+        if let Err(error) = guard::launch_from_desktop(startup) {
+            if !startup {
+                install::failed(&error);
+            }
+            std::process::exit(1);
         }
         return;
     }

@@ -25,6 +25,7 @@ pub enum Msg {
     Reference(Arc<()>, Option<Arc<os::audio::reference::Reference>>),
     Matched(u64, Option<(std::time::Instant, i64)>),
     Indicator(crate::indicator::Snapshot),
+    InputHint,
     InputFailed(&'static str),
     Saved(u64),
     ManagerFailed,

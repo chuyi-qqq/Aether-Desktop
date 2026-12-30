@@ -1,6 +1,6 @@
 # Aether Desktop · 来源与致谢
 
-Aether Desktop 0.5.0-preview.1 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
+Aether Desktop 0.5.0-preview.2 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
 
 ## 实际沿用的源码
 
@@ -14,6 +14,8 @@ Aether Desktop 0.5.0-preview.1 是 Windows 11 桌面项目 [Smooth](https://gith
 
 ## 兼容的外部软件与协议
 
+- Windows 桌面启动流程参考 Microsoft 的 [ExecInExplorer 示例](https://learn.microsoft.com/windows/win32/shell/samples-execinexplorer)、[IShellDispatch2.ShellExecute 文档](https://learn.microsoft.com/windows/win32/shell/ishelldispatch2-shellexecute)和 [Node.js Tools for Visual Studio 的 SystemUtilities](https://github.com/microsoft/nodejstools/blob/main/Nodejs/Product/Nodejs/SharedProject/SystemUtilities.cs)。感谢相关作者。使用现有 windows-rs 接口在 Rust 中实现，未引入第三方启动器或新的依赖。
+- QQ 托盘恢复参考 Microsoft 的[任务栏创建通知说明](https://learn.microsoft.com/windows/win32/shell/taskbar#taskbar-creation-notification)、[Tauri tray-icon 的 Windows 实现](https://github.com/tauri-apps/tray-icon/blob/dev/src/platform_impl/windows/mod.rs)和 [Seelen UI 社区关于图标重建的讨论](https://github.com/eythaann/Seelen-UI/issues/1885)。感谢相关开发者和报告者。未引入这些项目的实现、QQ 客户端文件或账号接口。
 - [Koimsurai / Arke](https://github.com/Koimsurai/Arke/tree/v0.15.2) 与 [Ray-lea / Argus](https://github.com/Ray-lea/Argus/tree/v0.9.2) 分别负责独立窗口、用户偏好、升级与许可。Aether 仅通过进程启动参数对接，未打包或链接这两款程序。感谢两组开发者与贡献者。参照 Arke 的[安装登记](https://github.com/Koimsurai/Arke/blob/v0.15.2/installer/arke.iss)和[启动参数](https://github.com/Koimsurai/Arke/blob/v0.15.2/crates/app/src/cli.rs)核对兼容性。只读检测参考了 Arke 的[文件夹关联实现](https://github.com/Koimsurai/Arke/blob/v0.15.2/crates/core/src/folder_handler.rs)，未复制其源码。
 - [AMLL Dev / AMLL WS Connector](https://github.com/amll-dev/AMLL-WS-Connector) 与 [WebSocket 协议 V2](https://github.com/amll-dev/ws-protocol/blob/main/PROTOCOL_V2.md) 提供进度、状态和结构化歌词的互操作参考。旧版接收端已于 0.4.4 移除。感谢 [apoint123 / InfLink-rs](https://github.com/apoint123/inflink-rs) 和 [BetterNCM](https://github.com/std-microblock/BetterNCM) 社区。
 - 感谢 [MyDockFinder 常见问题指南](https://steamcommunity.com/sharedfiles/filedetails/?id=3420462868) 和 [mydockfinder / GitHub 讨论 #882](https://github.com/mydockfinder/mydockfinder-for-Win10-Win11/issues/882) 对桌面歌词联动的说明，以及 [ANYNC / TaskbarLyrics](https://github.com/ANYNC/TaskbarLyrics) 对网易云时间轴限制的记录。仅参考交互与兼容性说明。旧版 Aether 的窗口匹配、隐藏与恢复、歌词画面裁剪及本地估时自行实现，未复制这两个项目的代码。
@@ -23,6 +25,7 @@ Aether Desktop 0.5.0-preview.1 是 Windows 11 桌面项目 [Smooth](https://gith
 
 - 感谢 [Yourkaikai / Melos](https://github.com/Yourkaikai/Melos)（GPL-3.0-or-later）和 [ChissaQAQ / TaskbarLyrics](https://github.com/ChissaQAQ/TaskbarLyrics)（MIT）。参考了胶囊中的逐字擦亮、第二行预览、系统媒体事件和动画组织方式。没有移植播放器进程读取、联网搜词、账号逻辑或项目代码。
 - 感谢 [YUCLing / netease-watcher](https://github.com/YUCLing/netease-watcher) 与 [Widdit / now-playing-service 讨论 #39](https://github.com/Widdit/now-playing-service/issues/39) 记录最小化和跳转问题。感谢 [pu-007 / im-select-ahk.nvim](https://github.com/pu-007/im-select-ahk.nvim) 和 [abgox / InputTip](https://github.com/abgox/InputTip) 社区的 Windows 输入法兼容性资料。
+- 输入法变化通知和传统输入法兼容参考 Microsoft [ITfInputProcessorProfileActivationSink](https://learn.microsoft.com/windows/win32/api/msctf/nn-msctf-itfinputprocessorprofileactivationsink)、[WM_INPUTLANGCHANGE](https://learn.microsoft.com/windows/win32/winmsg/wm-inputlangchange) 和 [ImmGetDescriptionW](https://learn.microsoft.com/windows/win32/api/imm/nf-imm-immgetdescriptionw) 文档。
 - 输入法枚举和切换参考 Microsoft [Text Services Framework](https://learn.microsoft.com/windows/win32/api/msctf/nn-msctf-itfinputprocessorprofilemgr) 与 [ActivateProfile](https://learn.microsoft.com/windows/win32/api/msctf/nf-msctf-itfinputprocessorprofilemgr-activateprofile) 文档，以及 [Rime / Weasel 社区关于 WM_IME_CONTROL 兼容性的讨论](https://github.com/rime/weasel/issues/1371)。由本项目使用 Rust 实现，未引入外部切换程序或输入法代码。
 - 本地参考音频由 Windows [Media Foundation Source Reader](https://learn.microsoft.com/windows/win32/medfound/processing-media-data-with-the-source-reader) 解码，位置比对和合成动画由本项目实现。所有测试文本和噪声样本仅用于功能检查。未打包第三方歌曲、歌词或上述应用程序。
 

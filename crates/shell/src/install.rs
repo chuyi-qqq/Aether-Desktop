@@ -1,11 +1,10 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! Optional per-user installation and startup.
 use crate::win::{call, Call};
 use smooth_core::i18n::tr;
 use smooth_core::APP;
 use smooth_platform::{apps, taskbar, util};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 use windows::core::{w, Error, HSTRING};
 use windows::Win32::Foundation::E_FAIL;
@@ -178,7 +177,7 @@ pub fn install() -> Done {
         if startup_value().is_some_and(|v| is_startup(&v, &from) || is_startup(&v, &to)) {
             util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &startup_command(&to))?;
         }
-        Command::new(&to).spawn().map_err(wrong)?;
+        apps::desktop_execute(&path, crate::guard::desktop_args(false), Duration::from_secs(3))?;
     }
     Ok(())
 }
@@ -339,6 +338,12 @@ mod tests {
             migrate(old, read, write)?;
             if read() != Some(startup_command(current)) {
                 return Err(wrong("downgrade"));
+            }
+            let next = Path::new(r"E:\App\v0.5.0-preview.2\体验版\Aether.exe");
+            migrate(next, read, write)?;
+            migrate(current, read, write)?;
+            if read() != Some(startup_command(next)) {
+                return Err(wrong("preview upgrade or rollback"));
             }
             Ok(())
         })();

@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-28, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! Installed apps, their icons, and what is pinned to the Windows taskbar.
 use crate::image::{self, Pixels};
 use crate::util::{reg_bytes, reg_keys, reg_text, reg_u32, take};
@@ -371,6 +371,58 @@ fn steam_icon(app: &str, px: i32) -> Option<Pixels> {
     }
 }
 
+// Get the automation object of the actual desktop. Creating a local
+// Shell.Application object can still launch a child of the caller.
+fn desktop_shell() -> Result<IShellDispatch2> {
+    use windows::Win32::System::Variant::VARIANT;
+    unsafe {
+        let windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER)?;
+        let mut handle = 0;
+        let view = windows.FindWindowSW(&VARIANT::from(0i32), &VARIANT::default(), SWC_DESKTOP, &mut handle, SWFO_NEEDDISPATCH)?;
+        let browser: IShellBrowser = view.cast::<IServiceProvider>()?.QueryService(&SID_STopLevelBrowser)?;
+        let background: IDispatch = browser.QueryActiveShellView()?.GetItemObject(SVGIO_BACKGROUND)?;
+        background.cast::<IShellFolderViewDual>()?.Application()?.cast()
+    }
+}
+
+fn working_dir(target: &str) -> &str {
+    let path = Path::new(target);
+    if path.is_absolute() {
+        path.parent().and_then(Path::to_str).unwrap_or("")
+    } else {
+        ""
+    }
+}
+
+fn dispatch(shell: &IShellDispatch2, target: &str, args: &str) -> Result<()> {
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let dir = VARIANT::from(working_dir(target));
+    unsafe { shell.ShellExecute(&BSTR::from(target), &VARIANT::from(args), &dir, &VARIANT::from("open"), &VARIANT::from(SW_SHOWNORMAL.0)) }
+}
+
+/// Ask the interactive desktop to start a copy of Aether. Caller initializes COM.
+/// Retry only discovery at logon. Replaying a dispatch may open a second window.
+pub fn desktop_execute(target: &str, args: &str, wait_for_shell: std::time::Duration) -> Result<()> {
+    use std::time::{Duration, Instant};
+    let since = Instant::now();
+    loop {
+        match desktop_shell() {
+            Ok(shell) => return dispatch(&shell, target, args),
+            Err(_) if since.elapsed() < wait_for_shell => std::thread::sleep(Duration::from_millis(250)),
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+#[test]
+fn desktop_paths_are_separate_from_the_command_and_shell_namespace() {
+    assert_eq!(working_dir(r"E:\软件制作\Aether Desktop\体验版\Aether.exe"), r"E:\软件制作\Aether Desktop\体验版");
+    assert_eq!(working_dir(r"C:\Apps\My App.lnk"), r"C:\Apps");
+    assert_eq!(working_dir(r"shell:AppsFolder\MSEdge"), "");
+    assert_eq!(working_dir("steam://run/1"), "");
+}
+
 pub fn launch(id: &str, admin: bool) -> bool {
     if id.starts_with("steam:") {
         return crate::util::open(id);
@@ -384,7 +436,14 @@ pub fn launch(id: &str, admin: bool) -> bool {
         }
         return crate::util::run(&format!("shell:AppsFolder\\{id}"), "", true);
     }
-    crate::util::run(&if direct { id.to_string() } else { format!("shell:AppsFolder\\{id}") }, "", admin)
+    let target = if direct { id.to_string() } else { format!("shell:AppsFolder\\{id}") };
+    if !admin {
+        if let Ok(shell) = desktop_shell() {
+            return dispatch(&shell, &target, "").is_ok();
+        }
+    }
+    // During Explorer recovery the desktop-owned host can still open apps.
+    crate::util::run(&target, "", admin)
 }
 
 /// What is pinned to the Windows taskbar, in its order.

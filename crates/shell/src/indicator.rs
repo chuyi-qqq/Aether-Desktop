@@ -1,9 +1,9 @@
-// Aether Desktop contributors, 2026-12-29.
+// Aether Desktop contributors, 2026-12-30.
 use crate::jobs::{Link, Msg};
 use std::{
     sync::{
-        mpsc::{sync_channel, SyncSender},
-        Arc,
+        mpsc::{sync_channel, SyncSender, TrySendError},
+        Arc, Mutex,
     },
     time::Duration,
 };
@@ -14,7 +14,7 @@ use windows::Win32::{
     System::Com::*,
     UI::{
         Input::{
-            Ime::ImmGetDefaultIMEWnd,
+            Ime::{ImmGetDefaultIMEWnd, ImmGetDescriptionW, ImmIsIME},
             KeyboardAndMouse::{GetKeyboardLayout, GetKeyboardLayoutList, HKL},
         },
         TextServices::*,
@@ -51,15 +51,14 @@ impl Target {
     fn current() -> Option<Self> {
         unsafe {
             let front = GetForegroundWindow();
-            let mut pid = 0;
-            let tid = GetWindowThreadProcessId(front, Some(&mut pid));
-            if tid == 0 || pid == std::process::id() {
+            let tid = GetWindowThreadProcessId(front, None);
+            if tid == 0 {
                 return None;
             }
             let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
             let focus = if GetGUIThreadInfo(tid, &mut info).is_ok() && !info.hwndFocus.is_invalid() { info.hwndFocus } else { front };
-            let thread = GetWindowThreadProcessId(focus, Some(&mut pid));
-            if thread == 0 || pid == std::process::id() {
+            let thread = GetWindowThreadProcessId(focus, None);
+            if thread == 0 {
                 return None;
             }
             let layout = GetKeyboardLayout(thread).0 as usize;
@@ -123,8 +122,10 @@ impl Ime {
             }
         }
         self.control(2, mode.flipped())?;
-        for _ in 0..3 {
-            std::thread::sleep(std::time::Duration::from_millis(40));
+        for ms in [0, 8, 16, 32, 64] {
+            if ms != 0 {
+                std::thread::sleep(Duration::from_millis(ms));
+            }
             if !valid() {
                 return None;
             }
@@ -167,6 +168,7 @@ pub struct Choice {
     pub id: ProfileId,
     pub name: String,
     pub short: String,
+    substitute: Option<usize>,
 }
 
 fn keyboard_name(lang: u16) -> String {
@@ -181,19 +183,17 @@ fn keyboard_name(lang: u16) -> String {
 fn choice(id: ProfileId, name: String) -> Choice {
     let key = name.to_lowercase();
     let (name, short) = match id {
-        ProfileId::Tip(_, _, p) if key.contains("微信") || key.contains("wetype") || key.contains("wechat") || p == GUID::from_u128(0x607fdf85_fcc8_4dbd_a365_41296f980c9c) => {
+        ProfileId::Tip(_, _, p) if matches!(key.as_str(), "微信输入法" | "wetype" | "wechat input") || p == GUID::from_u128(0x607fdf85_fcc8_4dbd_a365_41296f980c9c) => {
             ("微信输入法".into(), "微信".into())
         }
-        ProfileId::Tip(_, _, p) if key.contains("微软拼音") || key.contains("microsoft pinyin") || p == GUID::from_u128(0xfa550b04_5ad7_411f_a5ac_ca038ec515d7) => {
-            ("微软拼音".into(), "微软".into())
-        }
+        ProfileId::Tip(_, _, p) if matches!(key.as_str(), "微软拼音" | "microsoft pinyin") || p == GUID::from_u128(0xfa550b04_5ad7_411f_a5ac_ca038ec515d7) => ("微软拼音".into(), "微软".into()),
         ProfileId::Layout(0x409, 0x04090409) => ("英语（美国） · 美式键盘".into(), "美式".into()),
         _ => {
             let short = name.chars().filter(|c| c.is_alphanumeric()).take(2).collect();
             (name, short)
         }
     };
-    Choice { id, name, short }
+    Choice { id, name, short, substitute: None }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -223,29 +223,113 @@ type Manager = ITfInputProcessorProfileMgr;
 fn manager() -> windows::core::Result<Manager> {
     unsafe { CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER) }
 }
-fn profiles(mgr: &Manager) -> windows::core::Result<Vec<Choice>> {
-    let mut choices: Vec<Choice> = Vec::new();
+fn loaded_layouts() -> Vec<usize> {
     unsafe {
-        let desc: ITfInputProcessorProfiles = mgr.cast()?;
-        let list = mgr.EnumProfiles(0)?;
-        let mut slot = [TF_INPUTPROCESSORPROFILE::default()];
-        let mut n = 0;
-        while list.Next(&mut slot, &mut n).is_ok() && n == 1 {
-            let row = slot[0];
-            let Some(id) = ProfileId::from_row(&row) else { continue };
-            if row.dwFlags & TF_IPP_FLAG_ENABLED == 0 || choices.iter().any(|c| c.id == id) {
-                continue;
+        let count = GetKeyboardLayoutList(None);
+        let mut layouts = vec![HKL::default(); count.max(0) as usize];
+        let n = GetKeyboardLayoutList(Some(&mut layouts));
+        layouts.into_iter().take(n.max(0) as usize).map(|h| h.0 as usize).filter(|h| *h != 0).collect()
+    }
+}
+
+fn ime_description(layout: usize) -> Option<String> {
+    let mut text = [0u16; 256];
+    let n = unsafe { ImmGetDescriptionW(HKL(layout as _), Some(&mut text)) } as usize;
+    (n > 0 && n <= text.len()).then(|| String::from_utf16_lossy(&text[..n]))
+}
+fn layout_choice(lang: u16, layout: usize) -> Choice {
+    let id = ProfileId::Layout(lang, layout);
+    if let Some(name) = ime_description(layout) {
+        return choice(id, name);
+    }
+    // Standard HKLs repeat the language ID. Legacy IMEs use a full E0xx KLID.
+    let klid = if (layout >> 16) as u16 == lang { u32::from(lang) } else { layout as u32 };
+    let path = format!(r"SYSTEM\CurrentControlSet\Control\Keyboard Layouts\{klid:08X}");
+    let text = smooth_platform::util::reg_text(windows::Win32::System::Registry::HKEY_LOCAL_MACHINE, &path, "Layout Text");
+    let name = keyboard_name(lang);
+    let full = match text.filter(|s| !s.is_empty() && !s.starts_with('@') && s != &name) {
+        Some(s) => format!("{name} · {s}"),
+        None => name,
+    };
+    choice(id, full)
+}
+
+fn add_layout(choices: &mut Vec<Choice>, layout: usize, legacy: bool) {
+    let lang = layout as u16;
+    if layout == 0
+        || choices.iter().any(|p| match p.id {
+            ProfileId::Layout(_, hkl) => hkl == layout,
+            ProfileId::Tip(l, ..) => p.substitute == Some(layout) || (!legacy && l == lang && layout as u32 == u32::from(lang) * 0x10001),
+        })
+    {
+        return;
+    }
+    choices.push(layout_choice(lang, layout));
+}
+
+fn distinguish(choices: &mut [Choice]) {
+    for i in 0..choices.len() {
+        let (head, tail) = choices.split_at_mut(i);
+        let c = &mut tail[0];
+        let original = c.name.clone();
+        let short = c.short.clone();
+        let mut n = 1;
+        while head.iter().any(|p| p.name == c.name || p.short == c.short) {
+            n += 1;
+            if head.iter().any(|p| p.name == c.name) {
+                c.name = format!("{original} ({n})");
             }
-            let name = match id {
-                ProfileId::Tip(lang, clsid, guid) => {
-                    desc.GetLanguageProfileDescription(&clsid, lang, &guid).ok().map(|v| v.to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| keyboard_name(lang))
-                }
-                ProfileId::Layout(lang, _) => keyboard_name(lang),
-            };
-            choices.push(choice(id, name));
+            c.short = format!("{}{n}", short.chars().next().unwrap_or('⌨'));
         }
     }
-    Ok(choices)
+}
+
+fn profiles(mgr: Option<&Manager>) -> Vec<Choice> {
+    let mut choices: Vec<Choice> = Vec::new();
+    let mut excluded = Vec::new();
+    unsafe {
+        if let Some((mgr, list)) = mgr.and_then(|m| m.EnumProfiles(0).ok().map(|list| (m, list))) {
+            let desc = mgr.cast::<ITfInputProcessorProfiles>().ok();
+            let mut slot = [TF_INPUTPROCESSORPROFILE::default()];
+            let mut n = 0;
+            while list.Next(&mut slot, &mut n).is_ok() && n == 1 {
+                let row = slot[0];
+                if row.dwProfileType == TF_PROFILETYPE_KEYBOARDLAYOUT && row.dwFlags & (TF_IPP_FLAG_ENABLED | TF_IPP_FLAG_SUBSTITUTEDBYINPUTPROCESSOR) != TF_IPP_FLAG_ENABLED {
+                    excluded.push(row.hkl.0 as usize);
+                    continue;
+                }
+                let Some(id) = ProfileId::from_row(&row) else { continue };
+                if row.dwFlags & TF_IPP_FLAG_ENABLED == 0 || choices.iter().any(|c| c.id == id) {
+                    continue;
+                }
+                let item = match id {
+                    ProfileId::Tip(lang, clsid, guid) => {
+                        let substitute = (!row.hklSubstitute.0.is_null()).then_some(row.hklSubstitute.0 as usize);
+                        let name = desc
+                            .as_ref()
+                            .and_then(|d| d.GetLanguageProfileDescription(&clsid, lang, &guid).ok())
+                            .map(|s| s.to_string())
+                            .filter(|s| !s.trim().is_empty())
+                            .or_else(|| substitute.and_then(ime_description))
+                            .unwrap_or_else(|| keyboard_name(lang));
+                        let mut c = choice(id, name);
+                        c.substitute = substitute;
+                        c
+                    }
+                    ProfileId::Layout(lang, hkl) => layout_choice(lang, hkl),
+                };
+                choices.push(item);
+            }
+        }
+        // Some legacy IMM input methods expose an HKL but no TSF profile.
+        for layout in loaded_layouts() {
+            if !excluded.contains(&layout) {
+                add_layout(&mut choices, layout, ImmIsIME(HKL(layout as _)).as_bool());
+            }
+        }
+    }
+    distinguish(&mut choices);
+    choices
 }
 fn active(mgr: &Manager) -> Option<ProfileId> {
     let mut row = TF_INPUTPROCESSORPROFILE::default();
@@ -256,7 +340,12 @@ fn active(mgr: &Manager) -> Option<ProfileId> {
 // TSF may still report a TIP from the previous language after a layout change.
 // A loaded HKL identifies a plain keyboard, never one of several same-language TIPs.
 fn resolve_profile(layout: usize, reported: Option<ProfileId>, choices: &[Choice]) -> Option<ProfileId> {
-    reported.filter(|id| id.matches_layout(layout)).or_else(|| choices.iter().map(|item| item.id).find(|id| matches!(id, ProfileId::Layout(_, hkl) if *hkl == layout)))
+    let exact = choices.iter().find(|p| matches!(p.id,ProfileId::Layout(_,hkl) if hkl==layout)).map(|p| p.id);
+    // A legacy IME has its own HKL even when several IMEs share the same LANGID.
+    if exact.is_some() && (layout >> 28) & 15 == 14 {
+        return exact;
+    }
+    reported.filter(|id| id.matches_layout(layout) && choices.iter().any(|item| item.id == *id)).or(exact).or_else(|| choices.iter().find(|p| p.substitute == Some(layout)).map(|p| p.id))
 }
 
 // Only choose profiles Windows already enabled. Never set a new default or install a language.
@@ -278,42 +367,51 @@ fn pump() {
     }
 }
 
-fn select(mgr: &Manager, id: ProfileId, scope: u32, valid: impl Fn() -> Option<Target>) -> Option<()> {
-    let choices = profiles(mgr).ok()?;
-    if !choices.iter().any(|p| p.id == id) {
-        return None;
-    }
+fn select(mgr: Option<&Manager>, id: ProfileId, scope: u32, valid: impl Fn() -> Option<Target>) -> Option<()> {
+    let choices = profiles(mgr);
+    let requested = choices.iter().find(|p| p.id == id)?;
     let current = valid()?;
     if !id.matches_layout(current.layout) {
-        // Ask the original window for the loaded Windows keyboard before selecting a TIP in that language.
         let layout = match id {
             ProfileId::Layout(_, hkl) => hkl,
             ProfileId::Tip(lang, ..) => {
-                let mut all = [HKL::default(); 128];
-                let n = unsafe { GetKeyboardLayoutList(Some(&mut all)) };
-                all[..n.max(0) as usize].iter().map(|h| h.0 as usize).find(|h| *h as u16 == lang)?
+                let all = loaded_layouts();
+                requested
+                    .substitute
+                    .filter(|h| all.contains(h))
+                    .or_else(|| all.iter().copied().find(|h| *h as u32 == u32::from(lang) * 0x10001))
+                    .or_else(|| all.into_iter().find(|h| *h as u16 == lang))?
             }
         };
         valid()?;
         unsafe {
             PostMessageW(Some(HWND(current.focus as _)), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(layout as _)).ok()?;
         }
-        for _ in 0..10 {
-            std::thread::sleep(Duration::from_millis(20));
+        for ms in [4, 8, 12, 20, 30, 50, 75] {
             pump();
             if id.matches_layout(valid()?.layout) {
                 break;
             }
+            std::thread::sleep(Duration::from_millis(ms));
         }
     }
     if !id.matches_layout(valid()?.layout) {
         return None;
     }
-    activate(mgr, id, scope | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE).ok()?;
-    for _ in 0..10 {
-        std::thread::sleep(Duration::from_millis(30));
+    if let Some(mgr) = mgr {
+        let result = activate(mgr, id, scope | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE);
+        if matches!(id, ProfileId::Tip(..)) {
+            result.ok()?;
+        }
+    } else if matches!(id, ProfileId::Tip(..)) {
+        return None;
+    }
+    for ms in [0, 5, 10, 15, 25, 40, 80, 125] {
+        if ms != 0 {
+            std::thread::sleep(Duration::from_millis(ms));
+        }
         pump();
-        if resolve_profile(valid()?.layout, active(mgr), &choices) == Some(id) {
+        if resolve_profile(valid()?.layout, mgr.and_then(active), &choices) == Some(id) {
             return Some(());
         }
     }
@@ -334,14 +432,21 @@ pub enum Request {
 
 fn apply(mgr: Option<&Manager>, front: isize, action: Action) -> Option<()> {
     // The input menu temporarily held focus. Never act on a different application.
-    for _ in 0..12 {
+    for ms in [0, 4, 8, 12, 20, 30, 40, 50, 70] {
+        if ms != 0 {
+            std::thread::sleep(Duration::from_millis(ms));
+            pump();
+        }
         if let Some(target) = Target::current() {
             if target.front != front {
+                if smooth_platform::wins::pid(HWND(target.front as _)) == std::process::id() {
+                    continue;
+                }
                 return None;
             }
             if !smooth_platform::keys::busy() {
                 return match action {
-                    Action::Select(id) => select(mgr?, id, TF_IPPMF_FORSESSION, || {
+                    Action::Select(id) => select(mgr, id, TF_IPPMF_FORSESSION, || {
                         Target::current().filter(|t| t.front == target.front && t.thread == target.thread && t.focus == target.focus && !smooth_platform::keys::busy())
                     }),
                     Action::Toggle => target.ime()?.toggle(|| Target::current() == Some(target) && !smooth_platform::keys::busy()),
@@ -349,8 +454,6 @@ fn apply(mgr: Option<&Manager>, front: isize, action: Action) -> Option<()> {
                 };
             }
         }
-        std::thread::sleep(Duration::from_millis(20));
-        pump();
     }
     None
 }
@@ -361,9 +464,7 @@ fn observe(mgr: Option<&Manager>, last: &Snapshot, refresh: bool) -> Snapshot {
     let reported = mgr.and_then(active);
     let changed = reported != last.active && reported.is_some_and(|id| target.is_some_and(|t| id.matches_layout(t.layout)) && !last.choices.iter().any(|item| item.id == id));
     if refresh || changed {
-        if let Some(choices) = mgr.and_then(|m| profiles(m).ok()) {
-            next.choices = choices.into();
-        }
+        next.choices = profiles(mgr).into();
     }
     if let Some(target) = target {
         let mode = target.ime().and_then(|ime| ime.mode()).map(Mode::chinese);
@@ -375,22 +476,119 @@ fn observe(mgr: Option<&Manager>, last: &Snapshot, refresh: bool) -> Snapshot {
     next
 }
 
-pub fn start(link: Link) -> SyncSender<Request> {
-    let (tx, rx) = sync_channel(3);
+// Receive profile changes on the existing UI message pump. Never call back into
+// TSF from OnActivated while the system is still changing the input profile.
+#[windows::core::implement(ITfInputProcessorProfileActivationSink)]
+struct ActivationSink(Link);
+impl ITfInputProcessorProfileActivationSink_Impl for ActivationSink_Impl {
+    fn OnActivated(&self, kind: u32, _: u16, _: *const GUID, cat: *const GUID, _: *const GUID, _: HKL, flags: u32) -> windows::core::Result<()> {
+        if flags & TF_IPSINK_FLAG_ACTIVE != 0 && (kind == TF_PROFILETYPE_KEYBOARDLAYOUT || unsafe { cat.as_ref() } == Some(&GUID_TFCAT_TIP_KEYBOARD)) {
+            self.0.send(Msg::InputHint);
+        }
+        Ok(())
+    }
+}
+
+struct Watch {
+    thread: ITfThreadMgr,
+    source: ITfSource,
+    cookie: u32,
+}
+impl Watch {
+    fn new(link: Link) -> windows::core::Result<Self> {
+        unsafe {
+            let thread: ITfThreadMgr = CoCreateInstance(&CLSID_TF_ThreadMgr, None, CLSCTX_INPROC_SERVER)?;
+            let source: ITfSource = thread.cast()?;
+            let sink: ITfInputProcessorProfileActivationSink = ActivationSink(link).into();
+            thread.Activate()?;
+            match source.AdviseSink(&ITfInputProcessorProfileActivationSink::IID, &sink) {
+                Ok(cookie) => Ok(Self { thread, source, cookie }),
+                Err(e) => {
+                    let _ = thread.Deactivate();
+                    Err(e)
+                }
+            }
+        }
+    }
+}
+impl Drop for Watch {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = self.source.UnadviseSink(self.cookie);
+            let _ = self.thread.Deactivate();
+        }
+    }
+}
+
+// A burst of reads consumes only one wake-up. It can't evict a user selection.
+#[derive(Default)]
+struct Pending {
+    read: bool,
+    refresh: bool,
+    command: Option<(isize, Action)>,
+}
+impl Pending {
+    fn queue(&mut self, req: Request) {
+        self.read = true;
+        match req {
+            Request::Read => {}
+            Request::Refresh => self.refresh = true,
+            Request::Apply(front, action) => self.command = Some((front, action)),
+        }
+    }
+}
+pub struct Service {
+    pending: Arc<Mutex<Pending>>,
+    wake: SyncSender<()>,
+    watch: Option<Watch>,
+    enabled: bool,
+    menu: Arc<std::sync::atomic::AtomicBool>,
+}
+impl Service {
+    pub fn enable(&mut self, on: bool, link: &Link) {
+        if on == self.enabled {
+            return;
+        }
+        self.enabled = on;
+        smooth_platform::keys::INPUT_HINTS.store(on, std::sync::atomic::Ordering::Relaxed);
+        self.watch = if on { Watch::new(link.clone()).ok() } else { None };
+        if !on {
+            *self.pending.lock().unwrap() = Pending::default();
+        }
+    }
+    pub fn menu(&self, open: bool) {
+        self.menu.store(open, std::sync::atomic::Ordering::Release);
+    }
+    pub fn request(&self, r: Request) -> bool {
+        self.pending.lock().unwrap().queue(r);
+        !matches!(self.wake.try_send(()), Err(TrySendError::Disconnected(_)))
+    }
+}
+
+pub fn start(link: Link) -> Service {
+    let (wake, rx) = sync_channel(1);
+    let pending = Arc::new(Mutex::new(Pending::default()));
+    let worker = pending.clone();
+    let menu = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let held = menu.clone();
     std::thread::spawn(move || {
         let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() };
         let mut mgr = None;
         let mut last = Snapshot::default();
         let mut first = true;
-        while let Ok(request) = rx.recv() {
-            let refresh = first || matches!(request, Request::Refresh);
+        while rx.recv().is_ok() {
+            let request = std::mem::take(&mut *worker.lock().unwrap());
+            if !request.read {
+                continue;
+            }
+            let refresh = first || request.refresh;
             first = false;
             if refresh && com && mgr.is_none() {
                 mgr = manager().ok()
             }
             pump();
-            if let Request::Apply(front, action) = request {
-                if apply(mgr.as_ref(), front, action).is_none() {
+            if let Some((front, action)) = request.command {
+                if apply(mgr.as_ref(), front, action).is_none() && worker.lock().unwrap().command.is_none() {
                     link.send(Msg::InputFailed(match action {
                         Action::Toggle => "无法确认中英切换，请使用输入法自身的切换键。",
                         Action::Next => "未能轮换输入法，请松开组合键后重试。",
@@ -398,7 +596,13 @@ pub fn start(link: Link) -> SyncSender<Request> {
                     }))
                 }
             }
-            let next = observe(mgr.as_ref(), &last, refresh);
+            // The selector has keyboard focus while open. Keep the caller's mode and
+            // checkmark instead of showing the state of the menu's own HWND.
+            let mut next = observe(mgr.as_ref(), &last, refresh);
+            if held.load(std::sync::atomic::Ordering::Acquire) && last.mode != "⌨" {
+                next.mode = last.mode;
+                next.active = last.active;
+            }
             if next != last {
                 last = next.clone();
                 link.send(Msg::Indicator(next));
@@ -409,7 +613,7 @@ pub fn start(link: Link) -> SyncSender<Request> {
             unsafe { CoUninitialize() }
         }
     });
-    tx
+    Service { pending, wake, watch: None, enabled: false, menu }
 }
 #[cfg(test)]
 mod tests {
@@ -454,7 +658,7 @@ mod tests {
                 (GetForegroundWindow() != hwnd && GetWindowThreadProcessId(hwnd, None) == thread).then(|| Target { front, focus: front, thread, layout: GetKeyboardLayout(thread).0 as usize })
             };
             let mgr = manager()?;
-            let choices = profiles(&mgr)?;
+            let choices = profiles(Some(&mgr));
             let named: Vec<_> = choices.iter().filter(|p| matches!(p.name.as_str(), "微信输入法" | "微软拼音")).collect();
             let us = choices.iter().find(|p| matches!(p.id, ProfileId::Layout(0x409, 0x04090409)));
             assert!(!named.is_empty(), "no enabled WeType or Microsoft Pinyin profile was identified");
@@ -465,7 +669,7 @@ mod tests {
                 let m = manager().unwrap();
                 while let Ok((id, done)) = rx.recv() {
                     pump();
-                    let ok = select(&m, id, TF_IPPMF_FORPROCESS, target);
+                    let ok = select(Some(&m), id, TF_IPPMF_FORPROCESS, target);
                     done.send(ok).unwrap();
                 }
                 drop(m);
@@ -511,6 +715,56 @@ mod tests {
         assert_eq!(resolve_profile(0x04090409, snapshot.active, &snapshot.choices), Some(us));
         assert_eq!(resolve_profile(0x08040804, Some(us), &snapshot.choices), None);
         assert_eq!(resolve_profile(0x08040804, None, &snapshot.choices), None);
+    }
+
+    #[test]
+    fn arbitrary_input_methods_are_keyed_by_identity_not_name() {
+        let mut v = Vec::new();
+        for (i, name) in ["搜狗输入法", "讯飞输入法", "小狼毫", "百度输入法", "自定义方案", "自定义方案", "微信扩展方案", "Mozc"].iter().enumerate() {
+            let lang = if *name == "Mozc" { 0x411 } else { 0x804 };
+            let id = ProfileId::Tip(lang, GUID::from_u128(i as u128 + 1), GUID::from_u128(42));
+            v.push(choice(id, name.to_string()));
+        }
+        distinguish(&mut v);
+        for (i, c) in v.iter().enumerate() {
+            assert_eq!(resolve_profile(c.id.lang() as usize, Some(c.id), &v), Some(c.id));
+            assert!(!v[..i].iter().any(|p| p.id == c.id || p.name == c.name || p.short == c.short));
+        }
+        assert_eq!(v[0].short, "搜狗");
+        assert_eq!(v[6].name, "微信扩展方案");
+    }
+
+    #[test]
+    fn legacy_layout_is_not_shadowed_by_stale_same_language_profile() {
+        let mut choices = Snapshot::demo().choices.to_vec();
+        let tip = choices[0].id;
+        let old = 0xe0010804usize;
+        add_layout(&mut choices, 0x08040804, false);
+        add_layout(&mut choices, 0x04090409, false);
+        assert_eq!(choices.len(), 3);
+        choices[0].substitute = Some(old);
+        add_layout(&mut choices, old, true);
+        assert_eq!(choices.len(), 3);
+        assert_eq!(resolve_profile(old, None, &choices), Some(tip));
+        choices[0].substitute = None;
+        choices.push(choice(ProfileId::Layout(0x804, old), "传统输入法".into()));
+        assert_eq!(resolve_profile(old, Some(tip), &choices), Some(ProfileId::Layout(0x804, old)));
+    }
+
+    #[test]
+    fn refresh_bursts_do_not_drop_selection() {
+        let mut p = Pending::default();
+        let state = Snapshot::demo();
+        let pick = state.choices[1].id;
+        p.queue(Request::Apply(123, Action::Select(pick)));
+        for _ in 0..100 {
+            p.queue(Request::Read);
+            p.queue(Request::Refresh);
+        }
+        assert!(p.refresh && p.read);
+        assert!(matches!(p.command, Some((123,Action::Select(x))) if x==pick));
+        p.queue(Request::Apply(456, Action::Select(state.choices[0].id)));
+        assert!(matches!(p.command, Some((456,Action::Select(x))) if x==state.choices[0].id));
     }
 
     #[test]

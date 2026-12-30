@@ -61,7 +61,22 @@ impl App {
     }
     pub fn act(&mut self, a: Act, at: At) {
         let confirmed = at.slot == Slot::Menu && self.shown.menu.as_ref().is_some_and(|panel| matches!(panel.what, What::Menu(Menu::Confirm(_))));
-        let input_target = if matches!(a, Act::Input(_)) && at.slot == Slot::Menu { self.before() } else { 0 };
+        // Aether can already be foreground (settings, a dismissed menu, desktop).
+        // In that case a profile can be selected even without an external editor.
+        let input_target = if matches!(a, Act::Input(_)) {
+            let front = wins::foreground();
+            if at.slot != Slot::Menu {
+                front
+            } else if self.before() != 0 && wins::exists(self.before()) {
+                self.before()
+            } else if self.screens.iter().any(|s| s.input == front) {
+                front
+            } else {
+                0
+            }
+        } else {
+            0
+        };
         // A menu is gone once something was chosen from it.
         if at.slot == Slot::Menu {
             self.close_menu();
@@ -522,11 +537,12 @@ impl App {
                 if self.game || self.run.hands_off || !self.st.cfg.bar.input_indicator {
                     return;
                 }
-                let front = if at.slot == Slot::Menu { input_target } else { wins::foreground() };
-                if front == 0 || self.to.indicator.try_send(crate::indicator::Request::Apply(front, action)).is_err() {
-                    self.say("输入法", "请先选中要输入的窗口，再试一次。");
+                if input_target == 0 {
+                    self.say("输入法", "前台窗口已改变，请重新选择。");
+                } else if !self.to.indicator.request(crate::indicator::Request::Apply(input_target, action)) {
+                    self.say("输入法", "输入法服务不可用，请按 Win + 空格切换。");
                 } else {
-                    self.after(Tick::Indicator, 90);
+                    self.after(Tick::Indicator, 48);
                 }
             }
             Act::Autostart(on) => {

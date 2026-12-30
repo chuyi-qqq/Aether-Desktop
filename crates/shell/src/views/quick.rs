@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-28, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-30, based on Smooth 0.6.0.
 //! Quick settings: what the status island grows into.
 use super::bar::{battery_glyph, net_glyph, percent, volume_glyph};
 use crate::state::*;
@@ -134,7 +134,7 @@ fn same_tray_art(p: &smooth_platform::image::Pixels, icon: &smooth_compose::Bitm
 fn matched_art(st: &State, i: usize, pinned: bool) -> Option<Rc<smooth_compose::Bitmap>> {
     let t = st.tray.get(i)?;
     let p = t.image.as_deref()?;
-    if !(12..=32).contains(&p.w) || p.w != p.h || t.pin_key.starts_with("app:qq:") || t.pin_key.starts_with("app:qqnt:") || t.pin_key.starts_with("app:lghub_system_tray:") {
+    if !(12..=32).contains(&p.w) || p.w != p.h || t.is_qq() || t.pin_key.starts_with("app:lghub_system_tray:") {
         return None;
     }
     let source = t.art_key.as_deref()?;
@@ -259,7 +259,14 @@ fn pinned_art_is_automatic_and_never_overrides_a_changed_frame() {
 
 pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect, size: f32, pinned: bool) {
     let tip = tray_label(ui.st, i);
-    let sprite = pinned.then(|| format!("pin:{}", ui.st.tray[i].pin_key));
+    let sprite = pinned.then(|| {
+        let t = &ui.st.tray[i];
+        if t.is_qq() {
+            format!("pin:{}:{}", t.pin_key, t.hwnd)
+        } else {
+            format!("pin:{}", t.pin_key)
+        }
+    });
     let s = ui.spot(q, &tip, 11.0, Act::Tray(i));
     s.pic = sprite.clone();
     s.alt = Act::TrayMenu(i);

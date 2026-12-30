@@ -12,6 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Key {
+    InputHint,
     /// The Windows key on its own.
     Win,
     Tasks,
@@ -38,6 +39,7 @@ pub enum Key {
 }
 
 /// Handle standalone Win while leaving Win combinations to Windows.
+pub static INPUT_HINTS: AtomicBool = AtomicBool::new(false);
 pub static WIN_ONLY: AtomicBool = AtomicBool::new(false);
 pub static TASKS: AtomicBool = AtomicBool::new(false);
 pub static WIN: AtomicBool = AtomicBool::new(false);
@@ -349,6 +351,16 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 let v = STATE.with_borrow_mut(|(m, post)| {
                     let held = |v: VIRTUAL_KEY| GetAsyncKeyState(v.0 as i32) < 0;
                     let v = VIRTUAL_KEY(k.vkCode as u16);
+                    // Observe mode shortcuts on the already installed hook. No text or key data leaves it.
+                    if !down
+                        && INPUT_HINTS.load(Relaxed)
+                        && (matches!(v, VK_LSHIFT | VK_RSHIFT | VK_SHIFT | VK_LWIN | VK_RWIN | VK_KANA | VK_IME_ON | VK_IME_OFF)
+                            || v == VK_SPACE && (held(VK_CONTROL) || held(VK_LWIN) || held(VK_RWIN)))
+                    {
+                        if let Some(p) = post.as_ref() {
+                            p(Key::InputHint);
+                        }
+                    }
                     if v == VK_SNAPSHOT || down && v == VK_S && held(VK_SHIFT) && (held(VK_LWIN) || held(VK_RWIN)) {
                         SNIP.store(GetTickCount64(), Relaxed);
                     }

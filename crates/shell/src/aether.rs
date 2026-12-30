@@ -23,7 +23,7 @@ pub const GROUPS: [(&str, char, &[Page]); 7] = [
 
 pub const SHORTCUTS: [(&str, char, Page, &str); 4] = [
     ("Dock 歌词", g::HEADPHONES, Page::Home, "Dock歌词 同步歌词 逐字 双行 单行 歌词校时 音频校时 本地歌词目录 LRC lyrics"),
-    ("输入法指示器", g::KEYBOARD, Page::Bar, "输入法 微信输入法 微软拼音 中英文 中英切换 IME"),
+    ("输入法指示器", g::KEYBOARD, Page::Bar, "输入法 微信输入法 微软拼音 搜狗 百度 讯飞 小狼毫 切换输入法 键盘布局 中英文 中英切换 IME"),
     ("游戏免打扰", '\u{E7FC}', Page::Games, "免打扰 勿扰 游戏模式 全屏游戏 游戏保护"),
     ("开机自启", g::POWER, Page::General, "开机启动 自启动 开机自启动 登录启动 启动项 自启 autostart startup"),
 ];
