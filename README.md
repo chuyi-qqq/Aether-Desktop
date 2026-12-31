@@ -10,14 +10,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.4/Aether-Desktop-v0.5.0-preview.4-Windows-x64.zip"><strong>下载 Windows 版 ↓</strong></a>　·
-  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/tag/v0.5.0-preview.4">v0.5.0-preview.4 预发布</a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.5/Aether-Desktop-v0.5.0-preview.5-Windows-x64.zip"><strong>下载 Windows 版 ↓</strong></a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/tag/v0.5.0-preview.5">v0.5.0-preview.5 预发布</a>　·
   <a href="#快速上手">快速上手</a>　·
   <a href="RECOVERY.md">升级与恢复</a>　·
   <a href="https://github.com/chuyi-qqq/Aether-Desktop/issues">反馈问题</a>
 </p>
 
-**v0.5.0-preview.4 预览版**　改善 Clash Verge 等应用的托盘图标恢复。日程可滚动，专注计时能在重启后接续。在时钟和输入法按钮上滚动不会误调音量。另有多媒体会话、歌词校时与游戏免打扰改进。
+**v0.5.0-preview.5 预览版**　双行歌词支持原文和译文同屏显示。修复托盘点击无响应、拖动播放进度时滑块跳回和部分输入法识别错误。锁屏或熄屏后暂停桌面绘制，专注计时仍会按时到期。
 
 ![新版 Dock 左侧显示双行歌词，右侧显示微信输入法和中文模式](docs/images/dock-050.png)
 
@@ -66,8 +66,8 @@
 
 ## 快速上手
 
-1. 下载 [Windows x64 便携包](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.4/Aether-Desktop-v0.5.0-preview.4-Windows-x64.zip)，解压到可写目录。已有旧版请先看[迁移说明](RECOVERY.md)。
-2. 退出其他 Aether 副本。在 `v0.5.0-preview.4\体验版` 文件夹里打开 PowerShell，先试用。此模式保留 Windows 任务栏和系统快捷键。
+1. 下载 [Windows x64 便携包](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.5/Aether-Desktop-v0.5.0-preview.5-Windows-x64.zip)，解压到可写目录。已有旧版请先看[迁移说明](RECOVERY.md)。
+2. 退出其他 Aether 副本。在 `v0.5.0-preview.5\体验版` 文件夹里打开 PowerShell，先试用。此模式保留 Windows 任务栏和系统快捷键。
 
    ```powershell
    .\Aether.exe --try
@@ -78,11 +78,11 @@
 **保留设置与自启**　正常退出旧版，备份 `AetherData`，将副本放在新程序旁边。若新旧两版都使用同一父目录下的 `v版本号\体验版\Aether.exe` 结构，新版首次正常启动后会接续已开启的自启项。若旧版直接放在解压根目录，请先在旧版关闭自启，再在新版按需启用。Windows 已禁用的启动项保持禁用。
 
 > [!IMPORTANT]
-> **从 0.4.6 或更早版本升级**　如果旧版接管过目录、磁盘或“此电脑”，请在移动或删除旧程序前，用旧版设置关闭关联，或在原路径运行旧程序的 `--restore-folders`。退出后备份 `AetherData`，再把副本放到新程序旁边。0.5.0-preview.4 不会自动清理其他路径的关联。
+> **从 0.4.6 或更早版本升级**　如果旧版接管过目录、磁盘或“此电脑”，请在移动或删除旧程序前，用旧版设置关闭关联，或在原路径运行旧程序的 `--restore-folders`。退出后备份 `AetherData`，再把副本放到新程序旁边。0.5.0-preview.5 不会自动清理其他路径的关联。
 
 ### 文件管理和任务管理
 
-- **[Arke](https://github.com/Koimsurai/Arke)**　0.5.0-preview.4 仅保留启动偏好和只读状态检查。文件夹与 <kbd>Win</kbd> + <kbd>E</kbd> 由 Windows 或 Arke 管理。关闭 Aether 里的「优先使用 Arke」不会撤销 Arke 自己的系统接管。
+- **[Arke](https://github.com/Koimsurai/Arke)**　0.5.0-preview.5 仅保留启动偏好和只读状态检查。文件夹与 <kbd>Win</kbd> + <kbd>E</kbd> 由 Windows 或 Arke 管理。关闭 Aether 里的「优先使用 Arke」不会撤销 Arke 自己的系统接管。
 - **[Argus](https://github.com/Ray-lea/Argus)**　可从 Dock 打开任务管理或性能页。是否让 Aether 处理 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Esc</kbd> 可单独设置。
 
 两款应用均为可选项，各自安装和更新。未识别到安装版或无法创建进程时，Aether 请求 Windows 打开对应工具。若系统另有关联，Windows 仍可能转交给第三方。
@@ -108,7 +108,7 @@
 <details>
 <summary><strong>媒体中心、游戏和截图</strong></summary>
 
-Dock 显示曲名、歌手、播放状态和可用封面。进度与控制能力取决于播放器。网易云音乐 Windows 版可在「设置 → 系统」开启 SMTC。若播放器未提供媒体会话，Aether 会尝试从活跃音频应用和网易云主窗口标题识别曲目。在「效率工具 → 媒体与主页」选择本地 LRC 目录。网易云音乐最小化时无需打开桌面歌词。若系统进度为零，可从自然切歌开始估时，或用同版同名本地音频校时。中途接入或跳转后可能暂时只显示曲名。[同步条件与限制](PREVIEW.md)
+Dock 显示曲名、歌手、播放状态和可用封面。进度与控制能力取决于播放器。网易云音乐 Windows 版可在「设置 → 系统」开启 SMTC。若播放器未提供媒体会话，Aether 会尝试从活跃音频应用和网易云主窗口标题识别曲目。在「效率工具 → 媒体与主页」开启「Dock 歌词」，点击「本地歌词目录」，把 UTF-8 格式的 LRC 文件放进去。打开「双行歌词」后，同一时间戳的原文与译文会分两行显示。网易云音乐最小化时无需打开桌面歌词。若系统进度为零，可从自然切歌开始估时，或用同版同名本地音频校时。中途接入或跳转后可能暂时只显示曲名。[同步条件与限制](PREVIEW.md)
 
 可以按程序名添加窗口化游戏，或保护所有全屏应用。免打扰只控制 Aether 自己的提醒和声音。QQ、微信截图会结合窗口样式判断，特殊全屏或多屏场景仍可能误判。
 

@@ -631,6 +631,8 @@ pub(crate) fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> Sta
         at: Instant::now(),
         can_next: true,
         can_prev: true,
+        item: 0,
+        scrubbing: false,
         can_seek: true,
         sources: 2,
     });

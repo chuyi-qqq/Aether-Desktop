@@ -521,8 +521,9 @@ impl Config {
             self.bar.hide = Hide::Never;
         }
         // A language this version does not have, from a newer one or a typo, follows the system.
-        if crate::i18n::find(&self.general.language).is_none() {
-            self.general.language = crate::i18n::AUTO.into();
+        let language = crate::i18n::find(&self.general.language).map_or(crate::i18n::AUTO, |l| l.code);
+        if self.general.language != language {
+            self.general.language = language.into();
         }
         let mut seen = std::collections::HashSet::new();
         self.bar.order.retain(|i| seen.insert(*i));
@@ -711,6 +712,13 @@ mod tests {
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.order.last(), Some(&Island::Tray));
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
+    }
+    #[test]
+    fn mixed_case_language_codes_survive_loading() {
+        let c = Config::parse("[general]\nlanguage = \"zh-CN\"\n");
+        assert_eq!(c.general.language, "zh-cn");
+        assert_eq!(crate::i18n::resolve("zh-TW", "en"), "zh-tw");
+        assert_eq!(crate::i18n::resolve("ZH-cn", "en"), "zh-cn");
     }
     #[test]
     fn languages_round_trip() {

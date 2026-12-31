@@ -226,6 +226,7 @@ pub(super) fn media(ui: &mut Ui, r: Rect) {
         }
         let w = if keys.w < 224.0 { 42.0 } else { 56.0 };
         let elapsed = match t.clock {
+            _ if t.scrubbing => countdown(now as i64),
             smooth_platform::media::Clock::System => countdown(now as i64),
             smooth_platform::media::Clock::Estimated => format!("≈{}", countdown(now as i64)),
             smooth_platform::media::Clock::Missing => "–:––".to_owned(),

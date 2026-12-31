@@ -1,4 +1,4 @@
-// Aether Desktop contributors, 2026-12-29.
+// Aether Desktop contributors, 2026-12-31.
 // User-selected local lyrics only. Never use player metadata as a path.
 use crate::jobs::{Link, Msg};
 use smooth_platform::{
@@ -21,6 +21,7 @@ pub enum Command {
 pub struct Line {
     at: i64,
     pub text: String,
+    translation: String,
     words: Vec<(i64, usize)>,
 }
 
@@ -84,7 +85,7 @@ pub(crate) fn parse(raw: &str) -> Vec<Line> {
             if marks.windows(2).any(|w| w[0].0 > w[1].0) {
                 marks.clear()
             }
-            result.push(Line { at: ms, text: text.clone(), words: marks });
+            result.push(Line { at: ms, text: text.clone(), words: marks, translation: String::new() });
             if result.len() >= 8192 {
                 break;
             }
@@ -100,6 +101,22 @@ pub(crate) fn parse(raw: &str) -> Vec<Line> {
         }
     }
     result.sort_by_key(|l| l.at);
+    // Merge parallel LRC rows once, leaving one binary-search entry per timestamp.
+    result.dedup_by(|other, first| {
+        if first.at != other.at {
+            return false;
+        }
+        if first.text.is_empty() {
+            std::mem::swap(first, other);
+        } else if other.text == first.text {
+            if first.words.is_empty() {
+                first.words = std::mem::take(&mut other.words);
+            }
+        } else if first.translation.is_empty() {
+            first.translation = std::mem::take(&mut other.text);
+        }
+        true
+    });
     result
 }
 pub fn folder() -> PathBuf {
@@ -197,6 +214,9 @@ impl Lyrics {
             return;
         }
         if force && self.loading && key == self.key {
+            self.reset_reference();
+            self.adjust = 0;
+            self.manual = None;
             return;
         }
         self.reset_reference();
@@ -387,6 +407,9 @@ impl Lyrics {
             }
             until = end;
             frame.text = &l.text;
+            if !l.translation.is_empty() {
+                frame.next = &l.translation;
+            }
             let age = ms - l.at;
             frame.fade = 1. - (1. - (age as f32 / 180.).min(1.)).powi(3);
             frame.animating = age < 180 && !l.text.is_empty();
@@ -413,7 +436,7 @@ impl Lyrics {
         (!frame.text.is_empty()).then_some(frame)
     }
     pub fn delay(&self, t: &Track, animate: bool) -> Option<u64> {
-        if !t.playing || self.lines.is_empty() || t.duration > 0. && t.now() >= t.duration {
+        if t.scrubbing || !t.playing || self.lines.is_empty() || t.duration > 0. && t.now() >= t.duration {
             return None;
         }
         let frame = self.frame(self.time(t)?);
@@ -475,6 +498,8 @@ mod tests {
             fallback: true,
             can_next: false,
             can_prev: false,
+            item: 0,
+            scrubbing: false,
             can_seek: false,
             sources: 1,
         };
@@ -496,6 +521,23 @@ mod tests {
         assert_eq!(l.display(&t).unwrap().text, "B");
         t.position = 0.;
         assert!(l.display(&t).is_none());
+    }
+    #[test]
+    fn preview5_same_time_translation_respects_word_timing() {
+        let sheet = Lyrics { lines: parse("[00:01]<00:01>甲<00:02>乙\n[00:01]AB\n[00:03]丙\n[00:04]丁"), ..Default::default() };
+        let a = sheet.frame(1500);
+        assert_eq!((a.text, a.next, a.highlight, a.wait), ("甲乙", "AB", Some("甲"), 500));
+        let b = sheet.frame(2300);
+        assert_eq!((b.text, b.next, b.wait), ("甲乙", "AB", 700));
+        assert_eq!(sheet.frame(3000).next, "丁");
+    }
+    #[test]
+    fn preview5_duplicate_or_blank_at_same_time_preserves_text() {
+        let sheet = Lyrics { lines: parse("[00:00]A\n[00:00]A\n[00:00]\n[00:02]\n[00:03]B\n[00:03]C"), ..Default::default() };
+        let a = sheet.frame(200);
+        assert_eq!((a.text, a.next, a.wait), ("A", "", 1800));
+        assert_eq!(sheet.frame(2400).text, "");
+        assert_eq!(sheet.frame(3000).text, "B");
     }
     #[test]
     fn smooth_and_reduced() {

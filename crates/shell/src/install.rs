@@ -351,10 +351,16 @@ mod tests {
             }
             let next = Path::new(r"E:\App\v0.5.0-preview.4\体验版\Aether.exe");
             migrate(next, read, write)?;
+            if read() != Some(startup_command(next)) {
+                return Err(wrong("preview.4 migration"));
+            }
+            let latest = Path::new(r"E:\App\v0.5.0-preview.5\体验版\Aether.exe");
+            migrate(latest, read, write)?;
+            migrate(next, read, write)?;
             migrate(prior, read, write)?;
             migrate(previous, read, write)?;
             migrate(current, read, write)?;
-            if read() != Some(startup_command(next)) {
+            if read() != Some(startup_command(latest)) {
                 return Err(wrong("preview upgrade or rollback"));
             }
             Ok(())

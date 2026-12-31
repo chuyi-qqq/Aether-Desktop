@@ -1,4 +1,52 @@
-# Aether Desktop v0.5.0-preview.4
+# Aether Desktop v0.5.0-preview.5
+
+[**下载 Windows 11 x64 便携版**](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.5/Aether-Desktop-v0.5.0-preview.5-Windows-x64.zip) · [SHA-256 校验](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.5/SHA256SUMS.txt) · [完整源码](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.5/Aether-Desktop-v0.5.0-preview.5-source.zip)
+
+**双行歌词现在能同时显示原文与译文。** 本版还修复了部分托盘图标点击无响应、拖动播放进度时滑块跳回，以及同语言输入法识别错误的问题。
+
+## 歌词与播放
+
+- **双语 LRC**　在「设置 → 效率工具 → 媒体与主页」开启「Dock 歌词」和「双行歌词」，点击「本地歌词目录」，把 UTF-8 格式的 LRC 文件放进去。同一时间戳下，第一条非空文本显示在上方，第二条不同的文本显示在下方。第一行保留逐字高亮。没有译文时，第二行继续预告下一句。
+- **拖动更稳**　按住进度条时，播放器上报的旧进度不会再把滑块拉回原位。如果中途切歌或切换播放会话，Aether 会取消这次拖动，避免误改新曲目的播放位置。
+- **网易云音乐零进度**　当播放器持续返回零位置、又漏发切歌通知时，Aether 可用同一会话连续播放期间的两次曲名读取估算切歌时间。两次读取间隔须在 2.5 秒内。Windows 提供有效进度时优先使用系统时间轴。缓冲、拖动或同名重播仍可能造成误差。详见[歌词同步条件](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.5/PREVIEW.md)。
+
+## 托盘、输入法与语言
+
+- **托盘点击**　应用注册图标后如果更改点击通知格式，Dock 会跟随更新。修复部分图标收不到点击或无法打开右键菜单的问题。仅更新图标时跳过无关的文字解析。
+- **输入法指示器**　优先识别有唯一对应布局的传统输入法。多个输入法共用布局且 Windows 没有报告当前项时，菜单不再把第一项误标为已选中。
+- **语言设置**　统一识别 `zh-CN`、`zh-cn` 等大小写写法，避免读取配置时意外恢复为跟随系统。
+
+## 锁屏、计时与游戏
+
+- 锁屏或熄屏后暂停桌面绘制和设备面板轮询。专注计时仍按时到期，无需每秒刷新。如果屏幕已点亮，桌面会等到解锁后再恢复刷新。
+- 系统时间改变后，时钟重新对齐分钟边界。游戏免打扰接管前台时释放媒体监听，返回桌面后重新连接。
+
+## 升级与试用
+
+1. 正常退出旧版，备份 `AetherData` 并保留旧版目录。解压后，将 `v0.5.0-preview.5` 文件夹放到旧版本文件夹旁，把数据副本放在新版 `体验版\Aether.exe` 旁，避免覆盖已有数据。
+2. 沿用 `v版本号\体验版\Aether.exe` 目录结构时，首次普通启动可接续已开启的登录自启。已禁用的条目保持禁用。Arke 和 Argus 继续独立管理各自的接管设置。其他安装布局及旧版文件夹关联请先看[升级与恢复](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.5/RECOVERY.md)。
+3. 初次体验可在程序目录运行 `.\Aether.exe --try`，保留 Windows 任务栏和系统快捷键。正常模式默认隐藏系统任务栏并接管部分快捷键，可在设置中选择「退出并恢复」。
+
+## 验证范围
+
+357 项常规测试和 16 项专项检查通过。另在真实 Windows 桌面上用临时托盘图标对比两个版本，确认新版能按应用声明的格式回传点击。输入法切换使用隔离进程验证。锁屏与游戏中断使用模拟事件验证，尚未实测完整 Windows 重启、真实锁屏、游戏实战及网易云最小化后的长时间同步。
+
+[验证记录](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.5/VALIDATION.md) · [与 preview.4 对比](https://github.com/chuyi-qqq/Aether-Desktop/compare/v0.5.0-preview.4...v0.5.0-preview.5)
+
+## English
+
+- Two-line lyrics now show the original and translation when both share a timestamp in a local LRC file. The first line retains word timing. Without a translation, the second line previews the next line.
+- Playback updates no longer pull the seek slider away while you drag. Changing tracks or sessions cancels the drag. Aether can estimate a missed NetEase track change when Windows reports zero progress. Seeking and buffering can affect estimates.
+- Tray clicks now follow the callback format requested by each app. The input selector avoids guessing when multiple input methods share a layout. Language codes are case-insensitive.
+- Aether pauses desktop rendering and device-panel polling while the session is locked or the display is off. Foreground game protection releases media subscriptions until you return.
+
+Quit the previous version and back up `AetherData`. Place a copy next to the new executable and keep both version folders side by side for sign-in migration. See the [English guide](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.5/README.en.md).
+
+Based on [Smooth](https://github.com/fursonek/smooth) by fursonek and contributors. Released under GPL-3.0-only. [Credits](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.5/CREDITS.md) · [Modifications](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.5/MODIFICATIONS.md) · [Third-party notices](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.5/THIRD_PARTY.md)
+
+---
+
+# 历史发布 · Aether Desktop v0.5.0-preview.4
 
 [**下载 Windows 11 x64 便携版**](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.4/Aether-Desktop-v0.5.0-preview.4-Windows-x64.zip) · [SHA-256 校验](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.4/SHA256SUMS.txt) · [完整源码](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.4/Aether-Desktop-v0.5.0-preview.4-source.zip)
 

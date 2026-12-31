@@ -22,6 +22,9 @@ pub enum Clock {
 
 #[derive(Clone, Debug)]
 pub struct Track {
+    /// Changes when the active session or its item changes, even for identical titles.
+    pub item: u64,
+    pub scrubbing: bool,
     pub clock: Clock,
     pub rate: f64,
     pub app: String,
@@ -53,21 +56,32 @@ impl Track {
         }
     }
     pub fn now(&self) -> f64 {
-        self.at_time(Instant::now())
+        if self.scrubbing {
+            self.position
+        } else {
+            self.at_time(Instant::now())
+        }
+    }
+
+    pub fn same_item(&self, other: &Self) -> bool {
+        self.item == other.item && self.app == other.app && self.title == other.title && self.artist == other.artist && self.fallback == other.fallback
     }
 
     // A real metadata transition is an approximate origin. Attaching to an existing
     // session, reloading art and returning from a game are not song starts.
-    fn follow(&mut self, previous: Option<&Track>, event: Instant, song_event: bool) {
+    fn follow(&mut self, previous: Option<&Track>, event: Instant, boundary: Option<Instant>) {
         if self.clock != Clock::Missing || !cloud(&self.app) || self.fallback {
             return;
         }
         let Some(old) = previous.filter(|old| old.app == self.app && !old.fallback) else { return };
         if self.title != old.title {
-            if !song_event || !self.playing || !old.playing {
+            if !self.playing || !old.playing {
                 return;
             }
-            self.position = 0.;
+            // A song event timestamps the boundary. Otherwise only two closely
+            // spaced successful metadata samples can bound a missed change.
+            let Some(gap) = boundary.and_then(|p| event.checked_duration_since(p)).filter(|d| *d <= Duration::from_millis(2500)) else { return };
+            self.position = gap.as_secs_f64() * self.rate / 2.;
         } else if old.clock != Clock::Missing && self.artist == old.artist {
             // A reported zero after a real position may be a seek to the start.
             if self.duration > 0. && old.clock == Clock::System {
@@ -107,6 +121,7 @@ impl PartialEq for Track {
             (a, b) => a.is_none() && b.is_none(),
         };
         same_cover
+            && self.item == o.item
             && self.clock == o.clock
             && self.rate == o.rate
             && self.can_toggle == o.can_toggle
@@ -128,7 +143,7 @@ pub enum Cmd {
     Toggle,
     Next,
     Prev,
-    Seek(f64),
+    Seek(u64, f64),
     /// Follow the next app that has something to play.
     Other,
     Players,
@@ -309,6 +324,8 @@ fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), sources: usiz
         fallback: false,
         can_next: c.IsNextEnabled().unwrap_or(false),
         can_prev: c.IsPreviousEnabled().unwrap_or(false),
+        item: 0,
+        scrubbing: false,
         can_seek: c.IsPlaybackPositionEnabled().unwrap_or(false) && bounded && start == 0.,
         sources,
     })
@@ -377,6 +394,8 @@ fn cloud_fallback() -> Option<Track> {
         can_toggle: false,
         can_next: false,
         can_prev: false,
+        item: 0,
+        scrubbing: false,
         can_seek: false,
         fallback: true,
         sources: 1,
@@ -407,19 +426,39 @@ fn pick(all: &[Session], picked: &mut Option<Session>, current: Option<Session>)
         .or(current)
         .or_else(|| all.first().cloned())
 }
-fn connect(own: &Sender<Cmd>) -> Option<Manager> {
-    let m = Manager::RequestAsync().and_then(|a| a.join()).ok()?;
+struct Connection {
+    manager: Manager,
+    current: Option<i64>,
+    sessions: Option<i64>,
+}
+impl Drop for Connection {
+    fn drop(&mut self) {
+        if let Some(token) = self.current {
+            let _ = self.manager.RemoveCurrentSessionChanged(token);
+        }
+        if let Some(token) = self.sessions {
+            let _ = self.manager.RemoveSessionsChanged(token);
+        }
+    }
+}
+
+fn connect(own: &Sender<Cmd>) -> Option<Connection> {
+    let manager = Manager::RequestAsync().and_then(|a| a.join()).ok()?;
     let send = own.clone();
-    let _ = m.CurrentSessionChanged(&TypedEventHandler::new(move |_, _| {
-        let _ = send.send(Cmd::Sessions);
-        Ok(())
-    }));
+    let current = manager
+        .CurrentSessionChanged(&TypedEventHandler::new(move |_, _| {
+            let _ = send.send(Cmd::Sessions);
+            Ok(())
+        }))
+        .ok();
     let send = own.clone();
-    let _ = m.SessionsChanged(&TypedEventHandler::new(move |_, _| {
-        let _ = send.send(Cmd::Sessions);
-        Ok(())
-    }));
-    Some(m)
+    let sessions = manager
+        .SessionsChanged(&TypedEventHandler::new(move |_, _| {
+            let _ = send.send(Cmd::Sessions);
+            Ok(())
+        }))
+        .ok();
+    Some(Connection { manager, current, sessions })
 }
 
 pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Sender<Cmd> {
@@ -435,6 +474,9 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
         let mut picked: Option<Session> = None;
         let mut song = (String::new(), String::new(), None);
         let mut last: Option<Track> = None;
+        let mut item = 0;
+        let mut sampled = None;
+        let mut refresh_at = Instant::now() + Duration::from_secs(4);
         let mut cmd = Cmd::Sessions;
         let mut transports = Vec::new();
         let mut players = Vec::new();
@@ -444,13 +486,21 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
             let event = Instant::now();
             let mut continuous = watch.is_some();
             if let Cmd::Quiet(inactive) = cmd {
-                if quiet && !inactive {
+                if inactive && !quiet {
+                    // Drop subscriptions while a game owns the screen. Ignoring
+                    // callbacks alone would still wake this thread on every update.
+                    watch = None;
+                    transports.clear();
+                    all.clear();
+                    manager = None;
+                    reset = None;
                     song = Default::default();
                     probed = None;
+                    sampled = None;
                     fallback = None;
-                    watch = None;
-                    continuous = false;
                     last = None;
+                } else if quiet && !inactive {
+                    continuous = false;
                     post(None);
                 }
                 quiet = inactive;
@@ -461,33 +511,31 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                 cmd = next;
                 continue;
             }
-            if cmd == Cmd::Refresh {
-                if manager.is_none() && reset.is_none_or(|t| t.elapsed() >= Duration::from_secs(20)) {
-                    manager = connect(&own);
-                    reset = Some(Instant::now());
-                }
-                if let Some(m) = &manager {
-                    if let Ok(list) = m.GetSessions() {
-                        let current: Vec<_> = list.into_iter().collect();
-                        if current != all {
-                            cmd = Cmd::Sessions;
-                        }
-                    } else {
-                        manager = None;
-                        cmd = Cmd::Sessions;
-                    }
-                }
+            let refresh = cmd == Cmd::Refresh;
+            if refresh && manager.is_none() && reset.is_none_or(|t| t.elapsed() >= Duration::from_secs(20)) {
+                manager = connect(&own);
+                reset = Some(Instant::now());
             }
-            if cmd == Cmd::Sessions {
-                all = manager.as_ref().and_then(|m| m.GetSessions().ok()).map(|v| v.into_iter().collect()).unwrap_or_default();
-                // A stale preview click must never control a replacement session.
-                transports = all
-                    .iter()
-                    .filter_map(|s| {
-                        sequence += 1;
-                        Transport::new(sequence, s.clone(), &own).ok()
-                    })
-                    .collect();
+            if matches!(cmd, Cmd::Refresh | Cmd::Sessions) {
+                let sessions: Vec<_> = match manager.as_ref().map(|m| m.manager.GetSessions()) {
+                    Some(Ok(list)) => list.into_iter().collect(),
+                    _ => {
+                        manager = None;
+                        Vec::new()
+                    }
+                };
+                // CurrentSessionChanged can fire without a membership change.
+                // Keep valid subscriptions and their preview button identities.
+                if sessions != all || transports.len() != sessions.len() {
+                    all = sessions;
+                    transports = all
+                        .iter()
+                        .filter_map(|s| {
+                            sequence += 1;
+                            Transport::new(sequence, s.clone(), &own).ok()
+                        })
+                        .collect();
+                }
             }
             if let Cmd::Preview(key, button) = cmd {
                 if let Some(p) = transports.iter().find(|p| p.key == key) {
@@ -506,7 +554,7 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                 picked = cycle_session(&all, watch.as_ref().map(|w| &w.session)).cloned();
             }
             if matches!(cmd, Cmd::Sessions | Cmd::Other | Cmd::Refresh | Cmd::Changed | Cmd::Players) || watch.is_none() {
-                let chosen = pick(&all, &mut picked, manager.as_ref().and_then(|m| m.GetCurrentSession().ok()));
+                let chosen = pick(&all, &mut picked, manager.as_ref().and_then(|m| m.manager.GetCurrentSession().ok()));
                 let same = matches!((&watch,&chosen),(Some(w),Some(c)) if w.session==*c);
                 if !same {
                     continuous = false;
@@ -517,6 +565,7 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                     }
                 }
             }
+            let mut got_metadata = false;
             if let Some(w) = &watch {
                 let s = &w.session;
                 let _ = match cmd {
@@ -531,11 +580,14 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                     }
                     Cmd::Next => s.TrySkipNextAsync().map(|_| ()),
                     Cmd::Prev => s.TrySkipPreviousAsync().map(|_| ()),
-                    Cmd::Seek(t) => s.TryChangePlaybackPositionAsync((t * TICKS) as i64).map(|_| ()),
+                    Cmd::Seek(key, t) if last.as_ref().is_some_and(|l| l.item == key && l.can_seek && (0.0..=l.duration).contains(&t)) => {
+                        s.TryChangePlaybackPositionAsync((t * TICKS) as i64).map(|_| ())
+                    }
                     _ => Ok(()),
                 };
                 if cmd == Cmd::Song || (cmd == Cmd::Refresh && (song.0.is_empty() || cloud(&name(s)))) {
                     if let Ok(p) = s.TryGetMediaPropertiesAsync().and_then(|a| a.join()) {
+                        got_metadata = true;
                         let title = p.Title().map(|t| t.to_string()).unwrap_or_default();
                         let artist = p.Artist().map(|t| t.to_string()).unwrap_or_default();
                         let new = if cmd == Cmd::Refresh && song.0 == title && song.1 == artist && song.2.is_some() { None } else { p.Thumbnail().ok().and_then(|t| cover(&t)) };
@@ -550,9 +602,22 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                 song = Default::default();
             }
             let mut now = watch.as_ref().and_then(|w| read(&w.session, &song, all.len()).ok()).filter(|t| !t.title.trim().is_empty());
-            if continuous {
-                if let Some(t) = &mut now {
-                    t.follow(last.as_ref(), event, cmd == Cmd::Song);
+            if !continuous || !now.as_ref().is_some_and(|t| t.playing && cloud(&t.app)) {
+                sampled = None;
+            }
+            if let Some(t) = &mut now {
+                if continuous {
+                    let since = if cmd == Cmd::Song {
+                        Some(event)
+                    } else if got_metadata {
+                        sampled
+                    } else {
+                        None
+                    };
+                    t.follow(last.as_ref(), event, since);
+                }
+                if got_metadata && t.playing && cloud(&t.app) {
+                    sampled = Some(event);
                 }
             }
             let prefer = now.as_ref().is_none_or(|t| !t.playing && picked.is_none() && !cloud(&t.app));
@@ -572,12 +637,26 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                 fallback = None;
                 probed = None;
             }
-            let wait = if fallback.is_some() || now.is_none() { 1500 } else { 4000 };
-            if now != last || matches!(cmd, Cmd::Toggle | Cmd::Seek(_)) {
+            if let Some(t) = &mut now {
+                t.item = item;
+                if (!continuous && !t.fallback) || !last.as_ref().is_some_and(|old| t.same_item(old)) {
+                    item += 1;
+                    t.item = item;
+                }
+            }
+            // An event stream must not postpone the fallback poll indefinitely.
+            let fast = now.as_ref().is_none_or(|t| t.fallback || (t.playing && t.clock != Clock::System && cloud(&t.app)));
+            let deadline = Instant::now() + Duration::from_millis(if fast { 1500 } else { 4000 });
+            refresh_at = if refresh { deadline } else { refresh_at.min(deadline) };
+            if now != last || matches!(cmd, Cmd::Toggle | Cmd::Seek(..)) {
                 last = now.clone();
                 post(now);
             }
-            cmd = match rx.recv_timeout(Duration::from_millis(wait)) {
+            if refresh_at <= Instant::now() {
+                cmd = Cmd::Refresh;
+                continue;
+            }
+            cmd = match rx.recv_timeout(refresh_at.saturating_duration_since(Instant::now())) {
                 Ok(c) => c,
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Cmd::Refresh,
                 Err(_) => break,
@@ -716,6 +795,8 @@ mod tests {
             fallback: false,
             can_next: false,
             can_prev: false,
+            item: 0,
+            scrubbing: false,
             can_seek: false,
             sources: 1,
         };
@@ -723,7 +804,7 @@ mod tests {
         assert_eq!(zero.at_time(at + Duration::from_secs(9)), 0.);
         let prior = Track { clock: Clock::System, position: 87., ..zero.clone() };
         let mut reset = zero.clone();
-        reset.follow(Some(&prior), at, false);
+        reset.follow(Some(&prior), at, None);
         assert_eq!(reset.clock, Clock::Missing);
         let first = Track { fallback: true, ..song.clone() };
         let second = Track { title: "b".into(), at: at + Duration::from_millis(1500), ..first.clone() };
@@ -746,26 +827,33 @@ mod tests {
         later.follow_output(Some(&observed));
         assert_eq!(later.position, 2.25);
         let mut next = song.clone();
-        next.follow(Some(&song), at, true);
+        next.follow(Some(&song), at, Some(at));
         assert_eq!(next.clock, Clock::Missing);
         next.title = "b".into();
-        next.follow(Some(&song), at, false);
+        next.follow(Some(&song), at, None);
         assert_eq!(next.clock, Clock::Missing);
-        next.follow(Some(&song), at, true);
+        next.follow(Some(&song), at, Some(at));
         assert_eq!(next.clock, Clock::Estimated);
         let blank = Track { title: "b".into(), ..song.clone() };
         let mut paused = Track { playing: false, ..blank.clone() };
-        paused.follow(Some(&next), at + Duration::from_secs(3), false);
+        paused.follow(Some(&next), at + Duration::from_secs(3), None);
         assert_eq!(paused.at_time(at + Duration::from_secs(30)), 3.);
         let mut resumed = blank.clone();
-        resumed.follow(Some(&paused), at + Duration::from_secs(30), false);
+        resumed.follow(Some(&paused), at + Duration::from_secs(30), None);
         assert_eq!(resumed.at_time(at + Duration::from_secs(32)), 5.);
         let mut exact = Track { clock: Clock::System, position: 34., duration: 60., rate: 1.5, ..blank.clone() };
-        exact.follow(Some(&resumed), at, false);
+        exact.follow(Some(&resumed), at, None);
         assert_eq!(exact.at_time(at + Duration::from_secs(2)), 37.);
         let mut fresh = blank;
-        fresh.follow(None, at, true);
+        fresh.follow(None, at, Some(at));
         assert_eq!(fresh.clock, Clock::Missing);
+        let mut polled = Track { title: "B".into(), at: at + Duration::from_millis(1600), ..song.clone() };
+        polled.follow(Some(&song), polled.at, Some(at));
+        assert_eq!(polled.clock, Clock::Estimated, "adjacent metadata polls without an event");
+        assert!((polled.position - 0.8).abs() < 0.01);
+        let mut late = Track { title: "C".into(), at: at + Duration::from_secs(10), ..song.clone() };
+        late.follow(Some(&song), late.at, Some(at));
+        assert_eq!(late.clock, Clock::Missing);
     }
     #[test]
     fn title_formats() {
@@ -841,5 +929,10 @@ mod tests {
         if let Some(players) = seen.try_iter().last() {
             eprintln!("players={} playing={}", players.len(), players.iter().filter(|p| p.playing).count());
         }
+        sender.send(Cmd::Quiet(true)).unwrap();
+        sender.send(Cmd::Quiet(false)).unwrap();
+        let until = Instant::now() + Duration::from_secs(5);
+        while rx.recv_timeout(until.saturating_duration_since(Instant::now())).expect("media worker did not resume").is_some() {}
+        eprintln!("media worker resumed after quiet mode");
     }
 }

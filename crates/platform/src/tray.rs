@@ -216,20 +216,22 @@ fn parse(b: &[u8]) -> Option<Request> {
         return None;
     }
     const N: usize = 8;
+    let flags = u(N + 12)?;
+    let field = |flag, at, n| if flags & flag != 0 { s(N + at, n) } else { String::new() };
     Some(Request {
         what: u(4)?,
         // Handles travel as 32 bits and are sign-extended.
         hwnd: u(N + 4)? as i32 as isize,
         uid: u(N + 8)?,
-        flags: u(N + 12)?,
+        flags,
         callback: u(N + 16)?,
         hicon: u(N + 20)? as i32 as isize,
-        tip: s(N + 24, 128),
+        tip: field(NIF_TIP.0, 24, 128),
         state: u(N + 280).unwrap_or(0),
         mask: u(N + 284).unwrap_or(0),
-        info: s(N + 288, 256),
+        info: field(NIF_INFO.0, 288, 256),
         version: u(N + 800).unwrap_or(0),
-        title: s(N + 804, 64),
+        title: field(NIF_INFO.0, 804, 64),
         guid: b.get(N + 936..N + 952).map_or(0, |x| u128::from_le_bytes(x.try_into().unwrap())),
     })
 }
@@ -277,8 +279,8 @@ fn apply(list: &mut Vec<Icon>, r: &Request, image: impl Fn(isize) -> Option<Pixe
             true
         }),
         SETVERSION => at.map(|i| {
-            list[i].version = r.version;
-            false
+            // Clicks are dispatched from the shell's snapshot, not the host's list.
+            std::mem::replace(&mut list[i].version, r.version) != r.version
         }),
         ADD | MODIFY => {
             if r.what == MODIFY && at.is_none() {
@@ -310,6 +312,7 @@ fn apply(list: &mut Vec<Icon>, r: &Request, image: impl Fn(isize) -> Option<Pixe
                 o.tip = r.tip.clone();
             }
             if r.what == ADD {
+                o.version = 0;
                 o.first_frame = None;
                 o.changed_frame = false;
             }
@@ -1243,6 +1246,30 @@ mod tests {
         assert!(!recovery.missing(h, pid, &[], now + Duration::from_secs(59)));
         assert!(recovery.missing(h, pid + 1, &[icon], now + Duration::from_secs(59)));
         assert!(recovery.missing(h, pid, &[], now + Duration::from_secs(61)));
+    }
+    #[test]
+    fn preview5_tray_protocol_changes_reach_the_click_target() {
+        let mut list = vec![];
+        let add = parse(&wire(ADD, 7, NIF_MESSAGE.0, "")).unwrap();
+        let mut set = parse(&wire(SETVERSION, 7, 0, "")).unwrap();
+        set.version = 4;
+        apply(&mut list, &add, |_| None, drop);
+        assert_eq!(apply(&mut list, &set, |_| None, drop), Some(true));
+        assert_eq!(snapshot(&list)[0].version, 4);
+        assert_eq!(apply(&mut list, &set, |_| None, drop), Some(false));
+        assert_eq!(apply(&mut list, &add, |_| None, drop), Some(true));
+        assert_eq!(snapshot(&list)[0].version, 0);
+    }
+    #[test]
+    fn preview5_ignore_unused_tray_text() {
+        let mut bytes = wire(MODIFY, 7, NIF_ICON.0, "unused");
+        bytes[8 + 288] = 65;
+        bytes[8 + 804] = 66;
+        let r = parse(&bytes).unwrap();
+        assert!(r.tip.is_empty() && r.info.is_empty() && r.title.is_empty());
+        bytes[8 + 12..8 + 16].copy_from_slice(&(NIF_TIP.0 | NIF_INFO.0).to_le_bytes());
+        let r = parse(&bytes).unwrap();
+        assert_eq!((r.tip.as_str(), r.info.as_str(), r.title.as_str()), ("unused", "A", "B"));
     }
     #[test]
     fn life_of_an_icon() {

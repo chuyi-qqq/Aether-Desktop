@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! Windows and their messages. A window procedure only writes down what happened; the program
 //! reads it later, so nothing is ever called back in the middle of something else.
 use smooth_platform::util::{hwnd, id};
@@ -53,8 +53,10 @@ pub enum Ev {
     Display,
     /// Woke up from sleep.
     Resumed,
-    /// The screen went on or off, or the session was locked or unlocked.
+    /// Display power and session lock notifications can arrive in either order.
     Visible(bool),
+    Locked(bool),
+    ClockChanged,
     Power,
     Explorer,
     /// Explorer reported that appbar positions changed (`ABN_POSCHANGED`).
@@ -248,6 +250,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             }
             WM_CLIPBOARDUPDATE => push(Ev::Clipboard),
             WM_SETTINGCHANGE => push(Ev::Settings(w.0 as u32)),
+            WM_TIMECHANGE => push(Ev::ClockChanged),
             WM_DISPLAYCHANGE | WM_DPICHANGED => push(Ev::Display),
             WM_POWERBROADCAST => match w.0 as u32 {
                 PBT_APMRESUMEAUTOMATIC => push(Ev::Resumed),
@@ -260,8 +263,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 _ => push(Ev::Power),
             },
             WM_WTSSESSION_CHANGE => match w.0 as u32 {
-                WTS_SESSION_LOCK => push(Ev::Visible(false)),
-                WTS_SESSION_UNLOCK => push(Ev::Visible(true)),
+                WTS_SESSION_LOCK => push(Ev::Locked(true)),
+                WTS_SESSION_UNLOCK => push(Ev::Locked(false)),
                 _ => {}
             },
             WM_QUERYENDSESSION => {

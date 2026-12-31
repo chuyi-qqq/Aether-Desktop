@@ -1,3 +1,4 @@
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! English is the source language; the key is the English text itself.
 //!
 //! A language is one file in `lang/` plus one line in `LOCALES`. The file holds `@meta = value` lines (how the language
@@ -244,7 +245,7 @@ pub fn locales() -> &'static [Locale] {
     &LOCALES
 }
 pub fn find(code: &str) -> Option<&'static Locale> {
-    LOCALES.iter().find(|l| l.code == code)
+    LOCALES.iter().find(|l| l.code.eq_ignore_ascii_case(code))
 }
 
 static LANGUAGE: AtomicUsize = AtomicUsize::new(SOURCE);
@@ -255,7 +256,7 @@ fn current() -> &'static Locale {
 
 /// An unknown code leaves the language English.
 pub fn set_language(code: &str) {
-    LANGUAGE.store(LOCALES.iter().position(|l| l.code == code).unwrap_or(SOURCE), Ordering::Relaxed);
+    LANGUAGE.store(LOCALES.iter().position(|l| l.code.eq_ignore_ascii_case(code)).unwrap_or(SOURCE), Ordering::Relaxed);
 }
 pub fn language_code() -> &'static str {
     current().code

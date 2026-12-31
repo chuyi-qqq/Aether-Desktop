@@ -1,6 +1,6 @@
 # Aether Desktop · 来源与致谢
 
-Aether Desktop 0.5.0-preview.4 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
+Aether Desktop 0.5.0-preview.5 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
 
 ## 实际沿用的源码
 
@@ -77,3 +77,7 @@ Aether Desktop 0.5.0-preview.4 是 Windows 11 桌面项目 [Smooth](https://gith
 ## 0.5.0-preview.4 · 托盘兼容性
 
 感谢 [Clash Verge Rev 贡献者](https://github.com/clash-verge-rev/clash-verge-rev/blob/v2.6.0/src-tauri/src/core/tray/mod.rs) 与 [tauri-apps / tray-icon 贡献者](https://github.com/tauri-apps/tray-icon/blob/tray-icon-v0.27.0/src/platform_impl/windows/mod.rs) 提供公开实现。核对了 Windows 托盘创建、提示更新和任务栏重建时的行为，兼容处理在 Aether 中独立完成。未复制其代码或图标，也没有引入新的依赖。
+
+## 0.5.0-preview.5 · 窗口与托盘协议
+
+对照 [Microsoft 的 Shell_NotifyIcon 文档](https://learn.microsoft.com/windows/win32/api/shellapi/nf-shellapi-shell_notifyiconw) 检查注册和回调版本，并查阅 [egui / eframe 的 Windows 事件循环](https://github.com/emilk/egui/blob/main/crates/eframe/src/native/run.rs) 对重绘和定时器的处理。感谢相关作者与贡献者。实现沿用项目原有的 Rust 和 Windows 原生组件，没有引入外部代码或新增依赖。

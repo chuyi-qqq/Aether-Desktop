@@ -228,7 +228,8 @@ pub struct App {
     pub revealed: Option<isize>,
     pub game: bool,
     protection: crate::gaming::Protection,
-    visible: bool,
+    display_on: bool,
+    locked: bool,
     /// The player whose sound moves the bars.
     listening: Option<(String, bool)>,
     listen_epoch: u64,
@@ -373,7 +374,8 @@ impl App {
             revealed: None,
             game: false,
             protection: Default::default(),
-            visible: true,
+            display_on: true,
+            locked: false,
             listening: None,
             listen_epoch: 0,
             used: (String::new(), util::now()),
@@ -500,7 +502,7 @@ impl App {
 
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
-        if self.game {
+        if self.game || !self.visible() {
             if self.dirty != 0 {
                 self.dirty = 0;
                 self.demand();
@@ -570,13 +572,16 @@ impl App {
     }
 
     /// Start and stop whatever costs something, depending on what is on show.
+    fn visible(&self) -> bool {
+        self.display_on && !self.locked
+    }
     fn on_bar(&self, i: Island) -> bool {
-        self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here && s.surface(Slot::Bar(i)).is_some())
+        self.visible() && !self.game && self.screens.iter().any(|s| s.side == Side::Here && s.surface(Slot::Bar(i)).is_some())
     }
     fn lyric_visible(&self) -> bool {
         self.st.cfg.home.lyrics
             && self.st.cfg.home.media
-            && self.visible
+            && self.visible()
             && !self.game
             && self.st.pill() == Pill::Media
             && self.screens.iter().any(|s| s.side == Side::Here && s.surface(Slot::Bar(Island::Pill)).is_some_and(|b| matches!(b.what, What::Island(Island::Pill))))
@@ -610,7 +615,7 @@ impl App {
         } else {
             self.cancel(Tick::Indicator);
         }
-        let listen = self.st.cfg.alerts.codex_done && self.visible && !self.run.hands_off && !self.quiet();
+        let listen = self.st.cfg.alerts.codex_done && self.visible() && !self.run.hands_off && !self.quiet();
         if listen != self.completion_watch.is_some() {
             self.completion_watch = listen.then(|| crate::completion::Watch::start(self.link.clone()));
         }
@@ -622,7 +627,7 @@ impl App {
             _ => None,
         };
         let measured = |i: &Island| matches!(i, Island::Performance | Island::Memory | Island::Cpu | Island::Disk | Island::Network);
-        let stats = !self.game && (widget.is_some_and(|i| measured(&i)) || self.st.cfg.bar.order.iter().any(|i| measured(i) && self.on_bar(*i)));
+        let stats = self.visible() && !self.game && (widget.is_some_and(|i| measured(&i)) || self.st.cfg.bar.order.iter().any(|i| measured(i) && self.on_bar(*i)));
         if stats && !self.waiting(Tick::Stats) {
             // Real numbers as soon as possible: the processor's load needs two looks.
             self.after(
@@ -641,10 +646,15 @@ impl App {
             self.cancel(Tick::Stats);
         }
         let panel = self.shown.panel.as_ref().map(|p| &p.what);
-        let countdown = self.st.timer.is_some() && !self.game && (matches!(panel, Some(What::Focus | What::Home)) || self.on_bar(Island::Pill) && self.st.pill() == Pill::Timer);
+        let countdown = self.visible() && self.st.timer.is_some() && !self.game && (matches!(panel, Some(What::Focus | What::Home)) || self.on_bar(Island::Pill) && self.st.pill() == Pill::Timer);
         let player = matches!(panel, Some(What::Player)) || self.st.cfg.bar.dual() && matches!(panel, Some(What::Quick(Quick::Main)));
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
-        if !self.game && self.st.cfg.home.media && player && self.st.track.as_ref().is_some_and(|t| t.playing && t.duration > 0. && t.clock != media::Clock::Missing && t.now() < t.duration) {
+        if self.visible()
+            && !self.game
+            && self.st.cfg.home.media
+            && player
+            && self.st.track.as_ref().is_some_and(|t| t.playing && t.duration > 0. && t.clock != media::Clock::Missing && t.now() < t.duration)
+        {
             self.after(Tick::Playback, 1000);
         } else {
             self.cancel(Tick::Playback);
@@ -660,7 +670,7 @@ impl App {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
         }
-        let dance = self.visible && !self.gaming_quiet() && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
+        let dance = self.visible() && !self.gaming_quiet() && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
         // A short-lived toast can cover the pill. Stop sampling until it is visible
         // again, but keep the current track's index so it only has to be decoded once.
         let compare = self.st.cfg.home.lyrics_match
@@ -741,11 +751,12 @@ impl App {
                 }
             }
             Tick::Minute => {
-                self.st.now = util::local_now();
+                let now = wall_ms();
+                self.st.now = util::to_local(now / 1000);
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 self.power();
                 self.screen_time();
-                self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
+                self.after(Tick::Minute, (60_000 - now.rem_euclid(60_000)) as u64 + 20);
             }
             Tick::Second => {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
@@ -807,6 +818,9 @@ impl App {
             }
             Tick::Haul => self.haul(),
             Tick::Look => {
+                if !self.visible() {
+                    return;
+                }
                 self.look_around();
                 self.after(Tick::Look, 2000);
             }
@@ -845,7 +859,7 @@ impl App {
                 }
             }
             Tick::Rescan => {
-                if self.game {
+                if self.game || !self.visible() {
                     return;
                 }
                 let wait = match self.panel() {
@@ -929,7 +943,23 @@ impl App {
         if matches!(e, Ev::Call(Call::Show) | Ev::Shell(4 | 0x8004, _) | Ev::Resumed) {
             self.check_game(wins::foreground());
         }
-        if self.game && !matches!(e, Ev::Call(Call::Quit) | Ev::Shell(..) | Ev::Settings(_) | Ev::Display | Ev::Resumed | Ev::Visible(_) | Ev::Power | Ev::Explorer | Ev::Strip | Ev::Ending) {
+        if self.game
+            && !matches!(
+                e,
+                Ev::Call(Call::Quit)
+                    | Ev::Shell(..)
+                    | Ev::Settings(_)
+                    | Ev::Display
+                    | Ev::Resumed
+                    | Ev::Visible(_)
+                    | Ev::Locked(_)
+                    | Ev::ClockChanged
+                    | Ev::Power
+                    | Ev::Explorer
+                    | Ev::Strip
+                    | Ev::Ending
+            )
+        {
             return;
         }
         match e {
@@ -1000,14 +1030,9 @@ impl App {
                 self.power();
                 self.refresh_power();
             }
-            Ev::Visible(on) => {
-                if on && !self.visible {
-                    tray::resumed();
-                }
-                self.screen_time();
-                self.visible = on;
-                self.dirty |= topic::CLOCK;
-            }
+            Ev::ClockChanged => self.after(Tick::Minute, 0),
+            Ev::Visible(on) => self.visibility(on, self.locked),
+            Ev::Locked(locked) => self.visibility(self.display_on, locked),
             Ev::Power => {
                 if self.power() {
                     self.refresh_power();
@@ -1040,6 +1065,31 @@ impl App {
             Ev::Ask(h, n, a) => self.asked(h, n, a),
             e => self.input(e),
         }
+    }
+
+    fn visibility(&mut self, display_on: bool, locked: bool) {
+        let visible = display_on && !locked;
+        let changed = self.visible() != visible;
+        if changed {
+            self.screen_time();
+        }
+        self.display_on = display_on;
+        self.locked = locked;
+        if !changed {
+            return;
+        }
+        if visible {
+            tray::resumed();
+            self.after(Tick::Minute, 0);
+            self.after(Tick::Look, 0);
+            if matches!(self.panel(), Some(What::Quick(_))) {
+                self.after(Tick::Rescan, 0);
+            }
+        } else {
+            self.cancel(Tick::Look);
+            self.cancel(Tick::Rescan);
+        }
+        self.dirty = topic::ALL;
     }
 
     fn shell(&mut self, code: u32, h: isize) {
@@ -1221,13 +1271,28 @@ impl App {
                     self.dirty |= topic::MEDIA | topic::VIEW;
                 }
             }
-            Msg::Track(t) => {
+            Msg::Track(mut t) => {
                 if self.game {
                     return;
                 }
+                if matches!(self.grab, crate::input::Grab::Slide(Slide::Seek, ..)) {
+                    match (&st.track, &mut t) {
+                        (Some(old), Some(next)) if old.scrubbing && next.can_seek && old.same_item(next) => {
+                            next.position = old.position.min(next.duration);
+                            next.scrubbing = true;
+                        }
+                        _ => {
+                            self.grab = crate::input::Grab::None;
+                            if !self.run.hands_off && win::captured() {
+                                win::capture(None);
+                            }
+                        }
+                    }
+                }
                 st.lyrics.resume();
                 if st.cfg.home.lyrics && st.cfg.home.media {
-                    st.lyrics.track(t.as_ref(), &self.link, false);
+                    let switched = st.track.as_ref().zip(t.as_ref()).is_some_and(|(a, b)| a.item != b.item);
+                    st.lyrics.track(t.as_ref(), &self.link, switched);
                 }
                 self.timers.retain(|x| x.0 != Tick::Lyric);
                 let new = t.as_ref().and_then(|t| t.cover.clone());
@@ -1561,6 +1626,9 @@ impl App {
     }
     pub fn start_over(&mut self) {
         (self.shown, self.hover, self.pointer, self.focus, self.switch_cursor) = (Shown::default(), None, None, None, None);
+        if matches!(self.grab, crate::input::Grab::Slide(Slide::Seek, ..)) {
+            self.let_go();
+        }
         self.grab = crate::input::Grab::None;
         self.gfx.recover();
         if self.build().is_ok() {
@@ -1952,7 +2020,7 @@ impl App {
         let now = util::now();
         let secs = now - self.used.1;
         self.used.1 = now;
-        if self.visible && (1..=300).contains(&secs) && util::idle_seconds() < 180 && !self.used.0.is_empty() {
+        if self.visible() && (1..=300).contains(&secs) && util::idle_seconds() < 180 && !self.used.0.is_empty() {
             let id = self.used.0.clone();
             self.st.screen.add(self.st.today(), &id, secs);
             self.unsaved.screen = true;
@@ -2763,6 +2831,28 @@ mod tests {
         exercise_qq_tray(&mut app);
         exercise_input_menu(&mut app);
         exercise_drag(&mut app);
+        exercise_seek(&mut app);
+        app.open(What::Focus, None, None);
+        app.st.timer = Some(Timer { total: 60, ends: until, paused: None, focus: false });
+        app.event(Ev::Visible(false));
+        app.settle();
+        assert_eq!(app.timers.iter().find(|x| x.0 == Tick::Second).map(|x| x.1), Some(until), "screen off only needs expiry");
+        app.event(Ev::Locked(true));
+        app.event(Ev::Visible(true));
+        app.settle();
+        assert!(!app.visible() && !app.waiting(Tick::Look) && !app.waiting(Tick::Stats));
+        app.event(Ev::Visible(false));
+        app.event(Ev::Locked(false));
+        assert!(!app.visible());
+        app.event(Ev::Visible(true));
+        app.settle();
+        assert!(app.visible() && app.waiting(Tick::Look));
+        app.later(Tick::Minute, 30_000);
+        app.event(Ev::ClockChanged);
+        assert!(app.timers.iter().any(|(tick, at)| *tick == Tick::Minute && *at <= Instant::now()));
+        assert!(app.timers.iter().any(|(tick, at)| *tick == Tick::Second && *at < until));
+        app.st.timer = None;
+        app.close(false);
         assert!(!app.timer_storage);
         app.restore_timer();
         app.act(Act::Focus, app.keyboard());
@@ -2959,6 +3049,28 @@ mod tests {
         app.tray(tray::Event::Icons(vec![]));
         app.st.cfg.bar = bar;
         app.refresh(topic::ALL);
+    }
+    fn exercise_seek(app: &mut App) {
+        use crate::input::Grab;
+        let mut sample = crate::render::demo(false, None, None).track.unwrap();
+        sample.duration = 100.;
+        sample.position = 10.;
+        sample.playing = false;
+        app.message(Msg::Track(Some(sample.clone())));
+        app.grab = Grab::Slide(Slide::Seek, rect(0., 0., 100., 12.), false);
+        app.slide_to(&Slide::Seek, 0.75);
+        app.message(Msg::Track(Some(sample.clone())));
+        assert_eq!(app.st.track.as_ref().unwrap().now(), 75., "a player event must not move the dragged thumb");
+        sample.item += 1;
+        app.message(Msg::Track(Some(sample.clone())));
+        assert!(matches!(app.grab, Grab::None), "identically named items in another session must not inherit a drag");
+        app.grab = Grab::Slide(Slide::Seek, rect(0., 0., 100., 12.), false);
+        app.slide_to(&Slide::Seek, 0.75);
+        sample.title = "new item".into();
+        app.message(Msg::Track(Some(sample)));
+        assert!(matches!(app.grab, Grab::None), "changing songs must cancel the old drag");
+        assert_eq!(app.st.track.as_ref().unwrap().now(), 10.);
+        app.message(Msg::Track(None));
     }
     fn exercise_drag(app: &mut App) {
         use crate::win::Button;

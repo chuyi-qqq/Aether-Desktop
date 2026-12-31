@@ -1,4 +1,4 @@
-// Aether Desktop contributors, 2026-12-30.
+// Aether Desktop contributors, 2026-12-31.
 use crate::jobs::{Link, Msg};
 use std::{
     sync::{
@@ -342,10 +342,12 @@ fn active(mgr: &Manager) -> Option<ProfileId> {
 fn resolve_profile(layout: usize, reported: Option<ProfileId>, choices: &[Choice]) -> Option<ProfileId> {
     let exact = choices.iter().find(|p| matches!(p.id,ProfileId::Layout(_,hkl) if hkl==layout)).map(|p| p.id);
     // A legacy IME has its own HKL even when several IMEs share the same LANGID.
-    if exact.is_some() && (layout >> 28) & 15 == 14 {
-        return exact;
+    let mut substitutes = choices.iter().filter(|p| p.substitute == Some(layout));
+    let unique = substitutes.next().filter(|_| substitutes.next().is_none()).map(|p| p.id);
+    if (layout >> 28) & 15 == 14 && (exact.is_some() || unique.is_some()) {
+        return exact.or(unique);
     }
-    reported.filter(|id| id.matches_layout(layout) && choices.iter().any(|item| item.id == *id)).or(exact).or_else(|| choices.iter().find(|p| p.substitute == Some(layout)).map(|p| p.id))
+    reported.filter(|id| id.matches_layout(layout) && choices.iter().any(|item| item.id == *id)).or(exact).or(unique)
 }
 
 // Only choose profiles Windows already enabled. Never set a new default or install a language.
@@ -732,6 +734,24 @@ mod tests {
         }
         assert_eq!(v[0].short, "搜狗");
         assert_eq!(v[6].name, "微信扩展方案");
+    }
+
+    #[test]
+    fn preview5_shared_substitute_cannot_identify_an_ime() {
+        let mut c = Snapshot::demo().choices.to_vec();
+        let hkl = 0x08040804;
+        c[0].substitute = Some(hkl);
+        c[1].substitute = Some(hkl);
+        assert_eq!(resolve_profile(hkl, None, &c), None);
+        assert_eq!(resolve_profile(hkl, Some(c[1].id), &c), Some(c[1].id));
+    }
+
+    #[test]
+    fn preview5_distinct_legacy_substitute_beats_stale_profile() {
+        let mut c = Snapshot::demo().choices.to_vec();
+        c[0].substitute = Some(0xe0010804);
+        c[1].substitute = Some(0xe0020804);
+        assert_eq!(resolve_profile(0xe0020804, Some(c[0].id), &c), Some(c[1].id));
     }
 
     #[test]

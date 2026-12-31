@@ -633,8 +633,9 @@ impl App {
                 self.dirty |= topic::SOUND;
             }
             Slide::Seek => {
-                if let Some(t) = &mut self.st.track {
-                    (t.position, t.at) = (t.duration * v as f64, Instant::now());
+                if let Some(t) = self.st.track.as_mut().filter(|t| t.can_seek) {
+                    t.scrubbing = true;
+                    t.position = t.duration * v.clamp(0., 1.) as f64;
                     self.cancel(Tick::Lyric);
                     self.dirty |= topic::MEDIA;
                 }
@@ -654,8 +655,10 @@ impl App {
             _ => {}
         }
         // A song is moved once, when the finger lifts.
-        if let (Slide::Seek, Some(t)) = (s, &self.st.track) {
-            let _ = self.to.media.send(smooth_platform::media::Cmd::Seek(t.position));
+        if let (Slide::Seek, Some(t)) = (s, self.st.track.as_mut().filter(|t| t.scrubbing)) {
+            t.scrubbing = false;
+            t.at = Instant::now();
+            let _ = self.to.media.send(smooth_platform::media::Cmd::Seek(t.item, t.position));
         }
     }
 
