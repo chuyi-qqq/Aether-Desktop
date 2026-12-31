@@ -1,4 +1,40 @@
-# Aether Desktop v0.5.0-preview.8
+# Aether Desktop v0.5.0-preview.9
+
+## 2027-01-01 · 松岚与唱片播放器
+
+[**下载 Windows 11 x64 便携版**](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.9/Aether-Desktop-v0.5.0-preview.9-Windows-x64.zip) · [SHA-256 校验](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.9/SHA256SUMS.txt) · [完整源码](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.9/Aether-Desktop-v0.5.0-preview.9-source.zip)
+
+**新增「松岚」玻璃风格、山景专注面板和唱片播放器。** 从 preview.8 升级并迁移配置后，你原来选的风格、明暗主题和强调色都会保留。
+
+<img src="https://raw.githubusercontent.com/chuyi-qqq/Aether-Desktop/v0.5.0-preview.9/docs/images/focus-059.png" width="48%" alt="松岚深色专注面板，在月光下显示倒计时与待办"> <img src="https://raw.githubusercontent.com/chuyi-qqq/Aether-Desktop/v0.5.0-preview.9/docs/images/player-059.png" width="48%" alt="浅色唱片播放器，封面旁有进度条和播放控制">
+
+## 试试松岚
+
+打开 **设置 → 桌面美化 → 颜色与动效 → 玻璃风格**，或在设置中搜索「松岚」。四张预览卡可以直接切换极光、暮霞、松岚和经典。
+
+点 Dock 时间查看日历，或点工具 Dock 的靶心开始专注。浅色下是青绿松林和湖面，深色下是月光与远山。使用纯色背景或关闭 Windows 透明效果时，山景会收起。想用紧凑布局，可以随时选「经典」。
+
+<img src="https://raw.githubusercontent.com/chuyi-qqq/Aether-Desktop/v0.5.0-preview.9/docs/images/style-059.png" width="665" alt="外观设置中的四张风格预览卡，当前选中松岚">
+
+## 播放、专注与 Dock
+
+- **播放器**　点曲名打开唱片播放器，点 Dock 上的播放键直接暂停或继续。放大了封面和播放键，进度条融入封面色。没有封面时显示应用图标，没有时长时收起进度条，切歌和拖动仍取决于媒体源。
+- **专注**　剩余时间与关联待办分行显示。紫色进度环代表计时中，暂停时变成琥珀色，结束后显示绿色勾选。计时结束不会自动勾掉待办。
+- **Dock**　开启悬停放大后，相邻的应用图标会一起轻抬。音量提示改为分段刻度，专注胶囊会跟随计时状态变色。沿用系统的减少动态效果设置。
+
+## 升级与试用
+
+1. **从旧版升级**　正常退出旧版，备份整个 `AetherData` 并保留旧程序。把解压得到的 `v0.5.0-preview.9` 文件夹放在旧版本文件夹旁。旧版曾接管文件夹或 Win+E 的用户，请先阅读[升级与恢复](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.9/RECOVERY.md)。
+2. **保留设置**　将备份的 `AetherData` 副本放进新版的 `体验版` 目录，与 `Aether.exe` 并排，不覆盖已有数据。保持相同目录结构并正常启动，可接续原先已启用的登录自启。手动创建的快捷方式请更新目标路径。
+3. **首次试用**　可在程序目录运行 `.\Aether.exe --try`，保留 Windows 任务栏和系统快捷键。正常模式默认隐藏系统任务栏并接管部分快捷键，可在设置里选择「退出并恢复」。
+
+## 验证范围
+
+370 项常规测试和 16 项专项检查通过。隔离窗口验证了四种风格的切换，离屏检查覆盖 385 个场景和 288 个紧凑布局。经典风格的 11 张对照图与 preview.8 一致。已核对本机升级后的配置、工作台数据、启动项和 Dock 入口。未实际重启 Windows，也未验证多台物理显示器的高刷表现或长时间游戏。配图使用演示数据。
+
+[使用说明](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.9/PREVIEW.md) · [验证记录](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.9/VALIDATION.md) · [来源与致谢](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.9/CREDITS.md) · [与 preview.8 比较](https://github.com/chuyi-qqq/Aether-Desktop/compare/v0.5.0-preview.8...v0.5.0-preview.9)
+
+# 历史版本 · Aether Desktop v0.5.0-preview.8
 
 ## 2027-01-01 · 极光、暮霞与开始菜单速算
 

@@ -1,6 +1,14 @@
 # Aether Desktop · 来源与致谢
 
-Aether Desktop 0.5.0-preview.8 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
+Aether Desktop 0.5.0-preview.9 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
+
+## preview.9 的视觉设计参考
+
+- 感谢 [FelixKratz / SketchyBar](https://github.com/FelixKratz/SketchyBar) 对可定制状态栏和图标动画的探索。
+- 感谢 [ModernFlyouts Community / ModernFlyouts](https://github.com/ModernFlyouts-Community/ModernFlyouts) 对音量、媒体浮层与操作反馈的设计。
+- 感谢 [zhongyang219 / MusicPlayer2](https://github.com/zhongyang219/MusicPlayer2) 对迷你播放器、封面与主题色的设计。
+
+以上项目仅供交互与设计参考。松林、唱片、风格预览和相关控件由 Aether 独立绘制，未引入这些项目的代码、图片、音频或依赖。
 
 ## preview.8 的视觉设计参考
 

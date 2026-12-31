@@ -275,6 +275,7 @@ Glass = Üveg
 Glass style = Üvegstílus
 Aurora = Sarki fény
 Sunset = Alkony
+Pine = Fenyves
 Classic = Klasszikus
 Theme = Téma
 Like Windows = Mint a Windows

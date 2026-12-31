@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! A piece of glass together with what is in it. Painting happens only here; everything that
 //! moves is handed to the compositor.
 use crate::state::{Act, Field, State, What};
@@ -43,6 +43,14 @@ fn tile(k: f32) -> f32 {
 }
 /// How much an icon grows right under the pointer.
 const GROWTH: f32 = 1.06;
+/// The extra width fits inside the icon gap and the lift leaves the running mark clear.
+fn lens_geometry(icon: f32, styled: bool) -> (f32, f32, f32) {
+    if styled {
+        ((1. + 7. / icon.max(1.)).min(1.18), 3.75, 1.60)
+    } else {
+        (GROWTH, 2., 1.26)
+    }
+}
 
 pub fn px(r: Rect, k: f32) -> Rect {
     let (x, y) = ((r.x * k).round(), (r.y * k).round());
@@ -608,13 +616,14 @@ impl Page {
                         l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
                     }
                     if (fresh || changed) && (s.magnify || s.key.starts_with("pin:")) {
-                        // Anchor a little beyond the edge to lift the icon by 2 DIP at full scale.
-                        let offset = 2. * k / (GROWTH - 1.);
+                        let styled = s.magnify && cx.st.cfg.look.finish != smooth_core::config::Finish::Classic;
+                        let (growth, lift, spread) = lens_geometry(s.r.w, styled);
+                        let offset = lift * k / (growth - 1.);
                         let anchor = if cx.st.cfg.bar.edge == Edge::Bottom { r.h * 0.5 + offset } else { r.h * 0.5 - offset };
                         holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: anchor, Z: 0.0 })?;
-                    }
-                    if (fresh || changed) && s.magnify && cx.st.cfg.bar.magnify && !cx.motion.reduced {
-                        cx.lens.attach(&holder.cast()?, crate::views::bar::slot(cx.st) * 1.26 * k, GROWTH)?;
+                        if s.magnify && cx.st.cfg.bar.magnify && !cx.motion.reduced {
+                            cx.lens.attach(&holder.cast()?, crate::views::bar::slot(cx.st) * spread * k, growth)?;
+                        }
                     }
                     if self.held.as_deref() != Some(&s.key) {
                         glide(holder, r.x, r.y, cx.motion.follow().filter(|_| !fresh))?;
@@ -1115,6 +1124,17 @@ impl Surface {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dock_lens_preserves_separation_and_classic_scale() {
+        for size in 22..=64 {
+            let icon = size as f32;
+            assert_eq!(lens_geometry(icon, false), (1.06, 2., 1.26));
+            let (growth, lift, spread) = lens_geometry(icon, true);
+            let extra = icon * (growth - 1.);
+            assert!(growth <= 1.18 && extra <= 7.001 && lift + extra * 0.5 < 8.);
+            assert!((1.0..2.0).contains(&spread));
+        }
+    }
     #[test]
     fn strips_meet_without_sharing_a_pixel() {
         for screen in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 3.0] {

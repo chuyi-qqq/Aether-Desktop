@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! Settings. One TOML file; anything missing or wrong falls back to its default.
 use crate::color::Color;
 use crate::feeds::Town;
@@ -50,7 +50,7 @@ choice!(
 );
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
-choice!(Finish { Aurora, Sunset, Classic });
+choice!(Finish { Aurora, Sunset, Pine, Classic });
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
@@ -371,6 +371,8 @@ impl Look {
             (Finish::Aurora, true) => (0x162644, 0x0b1226, 0xf2f7ff),
             (Finish::Sunset, false) => (0xfff8ef, 0xffebed, 0x382134),
             (Finish::Sunset, true) => (0x362039, 0x1d1328, 0xfff6f5),
+            (Finish::Pine, false) => (0xf4fff4, 0xd9f1eb, 0x10342e),
+            (Finish::Pine, true) => (0x123636, 0x081e25, 0xf1fff8),
         };
         c.text = rgb(ink);
         c.dim = c.text.alpha(if dark { 0.76 } else { 0.73 });
@@ -379,6 +381,7 @@ impl Look {
         c.track = c.text.alpha(if dark { 0.15 } else { 0.095 });
         c.well = c.text.alpha(if dark { 0.079 } else { 0.055 });
         c.line = c.text.alpha(0.115);
+        c.glow = c.accent.alpha(if dark { 0.17 } else { 0.11 });
         c.rim = Color::WHITE.alpha(if dark { 0.27 } else { 0.87 });
         c.tint = (rgb(top).alpha(c.tint.0.a), rgb(bottom).alpha(c.tint.1.a));
         c.solid = rgb(top).mix(rgb(bottom), 0.55);

@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! The bar: the islands and the pill at rest.
 use super::finish::Tone;
 use crate::state::*;
@@ -96,7 +96,8 @@ pub fn draw(ui: &mut Ui, i: Island) {
     if i == Island::Pill && st.pill() == Pill::Media {
         let a = ui.p.area();
         let accent = music_color(st);
-        ui.p.fill_gradient(a, super::radius(&What::Island(i), a.h), &[(0., accent.alpha(0.10)), (0.6, accent.alpha(0.03)), (1., accent.alpha(0.0))], true);
+        let strength = if ui.styled() { 0.24 } else { 0.10 };
+        ui.p.fill_gradient(a, super::radius(&What::Island(i), a.h), &[(0., accent.alpha(strength)), (0.6, accent.alpha(0.03)), (1., accent.alpha(0.0))], true);
     }
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
@@ -894,7 +895,16 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
             let Some(t) = &st.track else { return };
             f.gap(8.0);
             f.add(30.0, |ui, r| {
-                let r = r.center(30.0, 30.0);
+                let r = if ui.styled() {
+                    let x = r.cx() + 3.;
+                    ui.p.circle(x, r.cy(), 13., smooth_core::color::rgb(0x191924));
+                    ui.p.arc(x, r.cy(), 10., 1., 0.1, 0.40, Color::WHITE.alpha(0.29));
+                    let art = r.center(28., 28.).offset(-2., 0.);
+                    ui.p.fill(art, 8., c.solid);
+                    art
+                } else {
+                    r.center(30., 30.)
+                };
                 match &st.cover {
                     Some(k) => {
                         ui.p.image(&k.1, r, 9.0, 1.0);
@@ -989,7 +999,8 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
                     ui.slab(r.center(d, d), d * 0.5, c.card);
                 }
                 if animate {
-                    ui.out.wave = Some((r.center(26.0, 20.0), music_color(st)));
+                    let tint = music_color(st);
+                    ui.out.wave = Some((r.center(26.0, 20.0), if ui.styled() { tint.mix(c.text, 0.25) } else { tint }));
                 } else if t.can_toggle {
                     ui.p.icon(if t.playing { g::PAUSE } else { g::PLAY }, r, 14.0, c.text);
                 }
@@ -1007,8 +1018,9 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
             let left = t.left().as_secs_f32();
             f.gap(10.0);
             f.add(28.0, |ui, r| {
-                ui.p.ring(r.cx(), r.cy(), 12.0, 3.0, left / t.total.max(1) as f32, c.accent, c.track);
-                ui.p.icon(if t.focus { g::FOCUS } else { g::TIMER }, r, 11.0, c.dim);
+                let ink = if ui.styled() { ui.ink(if t.paused.is_some() { Tone::Amber } else { Tone::Iris }) } else { c.accent };
+                ui.p.ring(r.cx(), r.cy(), 12.0, 3.0, left / t.total.max(1) as f32, ink, c.track);
+                ui.p.icon(if t.focus { g::FOCUS } else { g::TIMER }, r, 11.0, if ui.styled() { ink } else { c.dim });
             });
             f.gap(10.0);
             f.sized(&countdown(left.ceil() as i64), &countdown(t.total), 15.0, 600, c.text);
@@ -1029,6 +1041,9 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
             f.add(30.0, |ui, r| {
                 let r = r.center(30.0, 30.0);
                 let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
+                if ui.styled() {
+                    ui.slab(r, 15., c.card);
+                }
                 ui.icon_button(r, gl, l, Act::TimerPause);
             });
             f.gap(8.0);
@@ -1094,6 +1109,20 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
             f.icon(volume_glyph(st), 16.0, c.text);
             f.gap(12.0);
             f.add(130.0, |ui, r| {
+                if ui.styled() {
+                    let end = ui.ink(Tone::Mint);
+                    let v = v.clamp(0., 1.) * 22.;
+                    for i in 0..22 {
+                        let x = i as f32;
+                        let part = (v - x).clamp(0., 1.);
+                        let bar = rect(r.x + x * 6., r.cy() - 7., 4., 14.);
+                        ui.p.fill(bar, 2., c.track);
+                        if part > 0. {
+                            ui.p.fill(bar, 2., c.accent.mix(end, x / 21.).alpha(part));
+                        }
+                    }
+                    return;
+                }
                 let b = rect(r.x, r.cy() - 3.0, r.w, 6.0);
                 ui.p.fill(b, 3.0, c.track);
                 ui.p.fill(rect(b.x, b.y, (b.w * v).max(if v > 0.0 { 6.0 } else { 0.0 }), b.h), 3.0, c.accent);

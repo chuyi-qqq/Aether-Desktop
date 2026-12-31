@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! Settings. Each page is a list of rows; every change applies at once.
 use super::welcome::mark;
 use crate::state::*;
@@ -603,7 +603,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Week starts on Monday"), "", cfg.general.week_starts_monday, |c| c.general.week_starts_monday ^= true);
         }
         Page::Look => {
-            l.section(tr("Glass"));
+            l.section(tr("Glass style"));
             finishes(l);
             l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
             l.pick(
@@ -852,6 +852,9 @@ fn rows(l: &mut List, p: Page) {
                 ("amnweb / YASB", "状态栏组件与配色参考", "amnweb/yasb"),
                 ("Flow Launcher", "启动器搜索和结果布局参考", "Flow-Launcher/Flow.Launcher"),
                 ("eythaann / Seelen UI", "桌面组件独立配置的设计参考", "eythaann/Seelen-UI"),
+                ("FelixKratz / SketchyBar", "状态栏反馈与图标动效设计参考", "FelixKratz/SketchyBar"),
+                ("ModernFlyouts Community / ModernFlyouts", "音量与媒体浮层交互参考", "ModernFlyouts-Community/ModernFlyouts"),
+                ("zhongyang219 / MusicPlayer2", "迷你播放器与封面配色参考", "zhongyang219/MusicPlayer2"),
                 ("leemadov / OpenDock", "Dock 分组、图标与悬停交互参考", "leemadov/OpenDock"),
             ] {
                 l.button(name, why, "项目主页", Act::Url(format!("https://github.com/{repo}")));
@@ -862,25 +865,52 @@ fn rows(l: &mut List, p: Page) {
 }
 
 fn finishes(l: &mut List) {
-    use smooth_core::color::rgb;
+    use smooth_core::color::{rgb, Color};
     let label = tr("Glass style");
-    let w = ((l.a.w - 2. * ROW_PAD) * 0.73).min(375.);
-    let Some(mut q) = l.row(label, "", w) else { return };
+    let items = [(Finish::Aurora, tr("Aurora")), (Finish::Sunset, tr("Sunset")), (Finish::Pine, tr("Pine")), (Finish::Classic, tr("Classic"))];
+    if let Some(index) = &mut l.index {
+        index.push(label, &items.iter().map(|e| e.1).collect::<Vec<_>>().join(" "), l.a.y);
+    }
+    let width = (l.a.w - 24.) / 4. - 12.;
+    let scale = width / 340.;
+    let strip = l.a.cut_top(104. * scale + 49.).inset(0., 3.);
+    if l.dry {
+        return;
+    }
     let ui = &mut l.ui;
     let c = ui.c;
-    let items = [(Finish::Aurora, tr("Aurora"), 0x42dcca, 0x6757e7), (Finish::Sunset, tr("Sunset"), 0xffb153, 0xd84580), (Finish::Classic, tr("Classic"), 0xb8c5d9, 0x536682)];
-    for ((style, name, a, b), r) in items.into_iter().zip(q.cut_right(w).inset(0., 5.).columns(3, 5.)) {
+    for ((style, name), r) in items.into_iter().zip(strip.columns(4, 8.)) {
         let on = ui.st.cfg.look.finish == style;
-        ui.p.fill(r, 10., if on { c.raised } else { c.well });
-        if on {
-            ui.p.stroke(r, 10., 1.5, c.accent);
+        if ui.p.sees(r) {
+            ui.p.fill(r, 12., if on { c.raised } else { c.card });
+            if on {
+                ui.p.stroke(r.inset(0.75, 0.75), 11., 1.5, c.accent);
+            }
+            let picture = rect(r.x + 6., r.y + 6., width, 104. * scale);
+            ui.p.scaled(picture, scale, |p| {
+                let view = rect(0., 0., 340., 104.);
+                if style != Finish::Classic {
+                    super::finish::panorama(p, view, style, c.dark, false);
+                } else {
+                    let [a, b] = if c.dark { [0x151929, 0x505970] } else { [0xd0e0f3, 0x8397b6] };
+                    p.fill_gradient(view, 16., &[(0., rgb(a)), (1., rgb(b))], true);
+                    let dock = view.center(156., 53.);
+                    p.fill(dock, 19., Color::WHITE.alpha(if c.dark { 0.25 } else { 0.6 }));
+                    for (slot, col) in dock.inset(12., 0.).columns(4, 8.).into_iter().zip([0x3876dc, 0xf1b756, 0x38b2a3, 0x957cde]) {
+                        p.fill(slot.center(27., 27.), 8., rgb(col));
+                    }
+                }
+            });
+            let mut line = rect(r.x + 10., picture.bottom(), r.w - 20., r.bottom() - picture.bottom());
+            if on {
+                let badge = line.cut_right(18.).center(16., 16.);
+                ui.p.fill(badge, 8., c.accent);
+                ui.p.icon(g::CHECK, badge, 10., c.on_accent);
+                line.cut_right(4.);
+            }
+            ui.text(name, line, 13., if on { 600 } else { 450 }, c.text);
         }
-        let mut line = r.center((ui.p.measure(name, 12.5, 600) + 27.).min(r.w - 10.), r.h);
-        let chip = line.cut_left(19.).center(18., 18.);
-        ui.p.fill_gradient(chip, 9., &[(0., rgb(a)), (1., rgb(b))], true);
-        line.cut_left(6.);
-        ui.text(name, line, 12.5, if on { 600 } else { 450 }, c.text);
-        let s = ui.spot(r, name, 10., Act::Set(Rc::new(move |cfg| cfg.look.finish = style)));
+        let s = ui.spot(r, name, 12., Act::Set(Rc::new(move |cfg| cfg.look.finish = style)));
         s.role = Role::Radio(on);
         s.detail = label.into();
         s.tip = Some(name.into());

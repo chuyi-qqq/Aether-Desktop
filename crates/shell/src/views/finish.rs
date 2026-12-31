@@ -1,4 +1,4 @@
-// Aether Desktop contributors, 2026-12-31. GPL-3.0-only.
+// Aether Desktop contributors, 2027-01-01. GPL-3.0-only.
 //! Decorative layers are drawn into the existing surface, with no animation clock.
 use crate::state::What;
 use crate::ui::Ui;
@@ -63,7 +63,11 @@ pub(super) fn glow(ui: &Ui, w: &What) {
     let r = ui.p.area();
     let dock = matches!(w, What::Island(_));
     let q = super::radius(w, r.h);
-    let (left, right) = if ui.st.cfg.look.finish == Finish::Sunset { (0xffac72, 0xfa799f) } else { (0x53dded, 0x927dff) };
+    let (left, right) = match ui.st.cfg.look.finish {
+        Finish::Sunset => (0xffac72, 0xfa799f),
+        Finish::Pine => (0x48cca6, 0xbad958),
+        _ => (0x53dded, 0x927dff),
+    };
     let strength = if dock { 0.20 } else { 0.155 };
     let stops = [(0., rgb(left).alpha(strength)), (0.55, Color::WHITE.alpha(if ui.c.dark { 0.012 } else { 0.105 })), (1., rgb(right).alpha(strength))];
     ui.p.fill_gradient(r, q, &stops, true);
@@ -73,10 +77,15 @@ pub(super) fn glow(ui: &Ui, w: &What) {
 
 /// A 340 by 104 DIP header. The left and upper bands stay clear for the date and navigation.
 pub(super) fn landscape(ui: &Ui, r: Rect) {
-    let p = &ui.p;
-    let night = ui.c.dark;
-    let warm = ui.st.cfg.look.finish == Finish::Sunset;
+    panorama(ui.p, r, ui.st.cfg.look.finish, ui.c.dark, true);
+}
+
+pub(super) fn panorama(p: &smooth_compose::Painter, r: Rect, style: Finish, night: bool, veil_left: bool) {
+    let warm = style == Finish::Sunset;
+    let pine = style == Finish::Pine;
     let [sky, horizon, far, ridge, shore, wood] = match (night, warm) {
+        (false, _) if pine => [0x82d8c0, 0xfff5bd, 0x81bca5, 0x4d9988, 0x207369, 0x0b4647],
+        (true, _) if pine => [0x072b38, 0x70dda8, 0x308782, 0x186564, 0x11464f, 0x082836],
         (false, false) => [0xb3e4ff, 0xfff2ce, 0x93bde2, 0x628acd, 0x3e64ac, 0x233f79],
         (false, true) => [0xffc2ae, 0xffebad, 0xf5a28b, 0xd97178, 0x9b496c, 0x562d59],
         (true, false) => [0x121d4d, 0x56b5c5, 0x446cb1, 0x2c438c, 0x1d2b64, 0x101938],
@@ -160,30 +169,51 @@ pub(super) fn landscape(ui: &Ui, r: Rect) {
     p.polygon(at, &[(46., 98.), (89., 77.), (105., 81.), (114., 76.), (135., 89.), (154., 90.), (183., 103.95), (46., 103.95)], wood);
     p.polygon(at, &[(235., 103.95), (264., 96.), (276., 95.), (313., 82.), (340., 71.), (340., 88.), (339.4, 92.), (337.8, 96.), (335.3, 99.3), (332., 101.8), (328., 103.4), (324., 103.95)], wood);
     for (x, y, h) in [(122., 88., 12.), (134., 91., 13.), (145., 93., 8.), (292., 92., 14.), (301., 91., 22.), (309., 87., 15.), (320., 85., 31.), (327., 80., 22.), (334., 80., 29.)] {
-        let w = h * 0.21;
-        p.polygon(
-            (r.x + x, r.y + y),
-            &[
-                (-w, 0.),
-                (-0.46 * w, -0.34 * h),
-                (-0.78 * w, -0.34 * h),
-                (-0.25 * w, -0.65 * h),
-                (-0.5 * w, -0.65 * h),
-                (0., -h),
-                (0.5 * w, -0.65 * h),
-                (0.25 * w, -0.65 * h),
-                (0.78 * w, -0.34 * h),
-                (0.46 * w, -0.34 * h),
-                (w, 0.),
-            ],
-            wood,
-        );
+        fir(p, (r.x + x, r.y + y), h, wood);
+    }
+    if pine {
+        for (x, y, h) in [(251., 88., 21.), (261., 88., 31.), (271., 88., 23.), (285., 86., 40.), (296., 87., 22.), (313., 85., 38.), (330., 79., 45.)] {
+            fir(p, (r.x + x, r.y + y), h, wood);
+        }
+        for (x, y, w) in [(193., 77., 67.), (246., 80., 32.), (146., 83., 54.)] {
+            p.fill(smooth_core::rect(r.x + x, r.y + y, w, 1.5), 0.75, sun.alpha(0.45));
+        }
+    }
+    if !veil_left {
+        for (x, y, h) in [(12., 92., 51.), (23., 95., 33.), (42., 101., 52.), (53., 101., 24.), (72., 97., 31.), (88., 100., 23.)] {
+            fir(p, (r.x + x, r.y + y), h, wood);
+        }
+        p.polygon(at, &[(0., 74.), (12., 83.), (29., 78.), (66., 92.), (111., 104.), (16., 104.), (8., 101.8), (4.7, 99.3), (2.2, 96.), (0., 88.)], wood);
     }
     let veil = match (night, warm) {
+        (false, _) if pine => rgb(0xe9fff3),
         (true, _) => sky,
         (false, true) => rgb(0xfff1e8),
         _ => rgb(0xe9f6ff),
     };
-    p.fill_gradient(r, 16., &[(0., veil), (0.22, veil.alpha(0.97)), (0.50, veil.alpha(0.))], true);
+    if veil_left {
+        p.fill_gradient(r, 16., &[(0., veil), (0.22, veil.alpha(0.97)), (0.50, veil.alpha(0.))], true);
+    }
     p.stroke(r, 16., 1. / p.scale, Color::WHITE.alpha(if night { 0.14 } else { 0.55 }));
+}
+
+fn fir(p: &smooth_compose::Painter, origin: (f32, f32), h: f32, wood: Color) {
+    let w = h * 0.21;
+    p.polygon(
+        origin,
+        &[
+            (-w, 0.),
+            (-0.46 * w, -0.34 * h),
+            (-0.78 * w, -0.34 * h),
+            (-0.25 * w, -0.65 * h),
+            (-0.5 * w, -0.65 * h),
+            (0., -h),
+            (0.5 * w, -0.65 * h),
+            (0.25 * w, -0.65 * h),
+            (0.78 * w, -0.34 * h),
+            (0.46 * w, -0.34 * h),
+            (w, 0.),
+        ],
+        wood,
+    );
 }

@@ -278,6 +278,7 @@ Glass = Kính
 Glass style = Kiểu kính
 Aurora = Cực quang
 Sunset = Hoàng hôn
+Pine = Rừng thông
 Classic = Cổ điển
 Theme = Chủ đề
 Like Windows = Như Windows

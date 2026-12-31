@@ -274,6 +274,7 @@ Glass = Vetro
 Glass style = Stile vetro
 Aurora = Aurora
 Sunset = Tramonto
+Pine = Pineta
 Classic = Classico
 Theme = Tema
 Like Windows = Come Windows

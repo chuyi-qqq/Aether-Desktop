@@ -277,6 +277,7 @@ Glass = 玻璃效果
 Glass style = 玻璃風格
 Aurora = 極光
 Sunset = 晚霞
+Pine = 松嵐
 Classic = 經典
 Theme = 主題
 Like Windows = 跟隨 Windows

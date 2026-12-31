@@ -277,6 +277,7 @@ Glass = Cam
 Glass style = Cam stili
 Aurora = Kutup ışığı
 Sunset = Gün batımı
+Pine = Çamlık
 Classic = Klasik
 Theme = Tema
 Like Windows = Windows ile aynı

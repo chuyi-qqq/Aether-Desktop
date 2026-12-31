@@ -275,6 +275,7 @@ Glass = Glas
 Glass style = Glasstil
 Aurora = Polarlicht
 Sunset = Abendrot
+Pine = Kiefer
 Classic = Klassisch
 Theme = Design
 Like Windows = Wie Windows

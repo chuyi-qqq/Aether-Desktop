@@ -275,6 +275,7 @@ Glass = Sklo
 Glass style = Styl skla
 Aurora = Polární záře
 Sunset = Soumrak
+Pine = Borovice
 Classic = Klasika
 Theme = Motiv
 Like Windows = Podle Windows

@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! The program: one thread that waits, hears what happened, changes the state and repaints
 //! what the change touched. Between events it sleeps.
 use crate::icons::FACE;
@@ -3137,7 +3137,7 @@ mod tests {
         let old = app.st.cfg.look.clone();
         app.open(What::Settings(Page::Look), None, None);
         app.refresh(topic::ALL);
-        for (name, style) in [("Sunset", Finish::Sunset), ("Classic", Finish::Classic), ("Aurora", Finish::Aurora)] {
+        for (name, style) in [("Sunset", Finish::Sunset), ("Pine", Finish::Pine), ("Classic", Finish::Classic), ("Aurora", Finish::Aurora)] {
             click_where(app, |s| s.label == smooth_core::i18n::tr(name) && s.detail == smooth_core::i18n::tr("Glass style"));
             assert_eq!(app.st.cfg.look.finish, style);
             app.cancel(Tick::Restyle);

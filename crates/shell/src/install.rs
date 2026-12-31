@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! Optional per-user installation and startup.
 use crate::win::{call, Call};
 use smooth_core::i18n::tr;
@@ -368,6 +368,9 @@ mod tests {
             migrate(release, read, write)?;
             let current_preview = Path::new(r"E:\App\v0.5.0-preview.8\体验版\Aether.exe");
             migrate(current_preview, read, write)?;
+            let visual = Path::new(r"E:\App\v0.5.0-preview.9\体验版\Aether.exe");
+            migrate(visual, read, write)?;
+            migrate(current_preview, read, write)?;
             migrate(release, read, write)?;
             migrate(newest, read, write)?;
             migrate(latest, read, write)?;
@@ -375,7 +378,7 @@ mod tests {
             migrate(prior, read, write)?;
             migrate(previous, read, write)?;
             migrate(current, read, write)?;
-            if read() != Some(startup_command(current_preview)) {
+            if read() != Some(startup_command(visual)) {
                 return Err(wrong("preview upgrade or rollback"));
             }
             Ok(())

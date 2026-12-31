@@ -1,6 +1,12 @@
-# Aether Desktop 0.5.0-preview.8 修改说明
+# Aether Desktop 0.5.0-preview.9 修改说明
 
-Aether Desktop contributors 于 2026-12-27 至 2026-12-31 修改 [fursonek / Smooth 0.6.0](https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f)。保留上游许可和原作者信息，详见[来源与致谢](CREDITS.md)。
+Aether Desktop contributors 于 2026-12-27 至 2027-01-01 修改 [fursonek / Smooth 0.6.0](https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f)。保留上游许可和原作者信息，详见[来源与致谢](CREDITS.md)。
+
+## 0.5.0-preview.9 · 2027-01-01，松岚与唱片播放器
+
+- 在原生 Direct2D 绘制中复用山景，增加松林、昼夜配色和四种风格的预览卡。「松岚」是可选项，沿用 look.finish。设置页支持搜索风格名称和单选状态。
+- 调整独立播放器和专注面板的尺寸、绘制与点击范围。在 Dock 使用唱片封面、分段音量和专注状态色。通过现有 Windows Composition 表达式调整图标悬停的幅度和邻近范围。
+- 更新 15 份翻译，新增渲染与交互测试。未添加依赖、后台轮询或常驻进程。
 
 ## 0.5.0-preview.8 · 2026-12-31，玻璃风格
 

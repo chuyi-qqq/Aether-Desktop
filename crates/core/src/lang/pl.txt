@@ -274,6 +274,7 @@ Glass = Szkło
 Glass style = Styl szkła
 Aurora = Zorza
 Sunset = Zachód
+Pine = Sosny
 Classic = Klasyczny
 Theme = Motyw
 Like Windows = Jak w Windows

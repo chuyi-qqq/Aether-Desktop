@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! A small vocabulary for drawing interface: rounded boxes, text, icons, rings, charts.
 //! All coordinates are device-independent pixels.
 use crate::gfx::Gfx;
@@ -527,10 +527,18 @@ impl<'a> Painter<'a> {
     }
     /// Draw inside `r` as if it were a painter of its own.
     pub fn inner(&mut self, r: Rect, draw: impl FnOnce(&mut Painter)) {
-        let base = Matrix3x2 { M31: self.base.M31 + r.x * self.scale, M32: self.base.M32 + r.y * self.scale, ..self.base };
-        let mut p = Painter::new(self.dc, self.gfx, base, self.scale, (r.w, r.h));
-        // Things may stick out of `r`, so only the outer limits count.
-        p.seen = self.seen.offset(-r.x, -r.y);
+        self.scaled(r, 1., draw);
+    }
+    /// Render the same vector drawing at a smaller scale, preserving the parent clip.
+    pub fn scaled(&mut self, r: Rect, zoom: f32, draw: impl FnOnce(&mut Painter)) {
+        if !zoom.is_finite() || zoom <= 0. {
+            return;
+        }
+        let scale = self.scale * zoom;
+        let base = Matrix3x2 { M11: self.base.M11 * zoom, M22: self.base.M22 * zoom, M31: self.base.M31 + r.x * self.scale, M32: self.base.M32 + r.y * self.scale, ..self.base };
+        let mut p = Painter::new(self.dc, self.gfx, base, scale, (r.w / zoom, r.h / zoom));
+        let seen = self.seen.offset(-r.x, -r.y);
+        p.seen = rect(seen.x / zoom, seen.y / zoom, seen.w / zoom, seen.h / zoom);
         draw(&mut p);
         drop(p);
         unsafe { self.dc.SetTransform(&self.base) }

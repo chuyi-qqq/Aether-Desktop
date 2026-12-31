@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! Home tools, the calendar and the media player have separate Dock entry points.
 use super::bar::{greeting, music_color};
 use super::finish::Tone;
@@ -171,6 +171,31 @@ fn player_target(st: &State, source: &str) -> Option<Act> {
     Some(Act::Launch(st.apps[idx].id.clone()))
 }
 
+fn vinyl(ui: &Ui, sleeve: Rect, tint: smooth_core::color::Color) {
+    use smooth_core::color::{rgb, Color};
+    let (x, y) = (sleeve.cx() + 31., sleeve.cy());
+    ui.p.circle(x, y + 3., 61., Color::BLACK.alpha(0.14));
+    ui.p.circle(x, y, 61., rgb(0x141421));
+    for radius in [29., 34., 39., 44., 49., 54., 59.] {
+        ui.p.arc(x, y, radius, 0.8, 0., 1., Color::WHITE.alpha(0.125));
+        for start in [0.135, 0.32] {
+            ui.p.arc(x, y, radius, 4., start, start + 0.063, Color::WHITE.alpha(0.085));
+        }
+    }
+    ui.p.circle(x, y, 25., tint);
+}
+
+fn sleeve_art(ui: &mut Ui, cover: Rect, app: &str, tint: smooth_core::color::Color) {
+    use smooth_core::color::Color;
+    ui.p.fill_gradient(cover, 13., &[(0., tint.mix(Color::WHITE, 0.52)), (1., tint.mix(Color::BLACK, 0.37))], false);
+    for rad in [36., 43., 50., 57.] {
+        ui.p.arc(cover.cx(), cover.cy(), rad, 2., 0., 1., Color::WHITE.alpha(0.22));
+    }
+    let icon = cover.center(62., 62.);
+    ui.p.fill(icon, 31., Color::WHITE.alpha(0.88));
+    ui.picture(&IconRef::App(app.to_owned()), icon.center(39., 39.));
+}
+
 pub(super) fn media(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
     let Some(t) = &st.track else { return };
@@ -178,7 +203,8 @@ pub(super) fn media(ui: &mut Ui, r: Rect) {
     let open = player_target(st, &t.app);
     let radius = if ui.styled() && r == ui.p.area() { super::radius(&What::Player, r.h) } else { 18. };
     ui.p.fill_gradient(r, radius, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.07))], true);
-    let mut a = r.inset(12.0, 12.0);
+    let album = ui.styled() && r == ui.p.area() && r.h >= 162. && r.w >= 462.;
+    let mut a = if album { r.inset(16., 16.) } else { r.inset(12., 12.) };
     if r.h < 100. {
         let cover = a.cut_left(38.);
         if let Some((_, b, _)) = &st.cover {
@@ -200,48 +226,62 @@ pub(super) fn media(ui: &mut Ui, r: Rect) {
         ui.text(&t.artist, a, 12., 450, c.dim);
         return;
     }
-    let cover = a.cut_left(92.0);
+    let artwork = a.cut_left(if album { 162. } else { 92. });
+    let mut cover = artwork;
+    if album {
+        cover.cut_right(30.);
+        vinyl(ui, cover, tint);
+    }
     if ui.styled() {
         ui.p.fill(cover.offset(0., 3.), 14., c.text.alpha(0.085));
         ui.p.stroke(cover.inset(-1., -1.), 14., 1., smooth_core::color::Color::WHITE.alpha(0.4));
     }
     match &st.cover {
         Some(k) => ui.p.image(&k.1, cover, 13.0, 1.0),
+        None if album => sleeve_art(ui, cover, &t.app, tint),
         None => {
             ui.p.fill(cover, 13.0, c.track);
             ui.picture(&IconRef::App(t.app.clone()), cover.center(44.0, 44.0));
         }
     }
     if let Some(act) = &open {
-        let s = ui.spot(cover, tr("Open"), 13.0, act.clone());
+        let s = ui.spot(artwork, tr("Open"), 13.0, act.clone());
         s.alt = Control::Media.menu();
         s.detail = t.title.clone();
     }
     a.cut_left(14.0);
-    let mut top = a.cut_top(40.0);
+    let mut top = a.cut_top(if album { 50. } else { 40. });
     if t.sources > 1 {
         let b = top.cut_right(30.0);
         ui.icon_button(rect(b.x, b.y, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(smooth_platform::media::Cmd::Other));
     }
     let artist = if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist };
-    ui.text(&t.title, rect(top.x, top.y, top.w, 21.0), 14.5, 600, c.text);
-    let secondary = rect(top.x, top.y + 20., top.w, 18.);
-    ui.text(artist, secondary, 12.5, 400, c.dim);
+    let (ht, main, sub) = if album { (26., 17.5, 13.) } else { (20., 14.5, 12.5) };
+    ui.text(&t.title, rect(top.x, top.y, top.w, ht + 1.), main, 600, c.text);
+    let secondary = rect(top.x, top.y + ht, top.w, 18.);
+    ui.text(artist, secondary, sub, 400, c.dim);
     if let Some(act) = open {
-        let tw = ui.p.measure(&t.title, 14.5, 600).max(ui.p.measure(artist, 12.5, 400));
+        let tw = ui.p.measure(&t.title, main, 600).max(ui.p.measure(artist, sub, 400));
         let hit = rect(top.x - 4.0, top.y, (tw + 8.0).min(top.w + 4.0), top.h);
         let s = ui.spot(hit, tr("Open"), 8.0, act);
         s.alt = Control::Media.menu();
         s.detail = t.title.clone();
     }
-    let mut keys = a.cut_bottom(32.0);
+    let mut keys = a.cut_bottom(if album { 42. } else { 32. });
     let now = t.now();
     if t.duration > 0.0 {
-        let line = rect(a.x, a.y + 3.0, a.w, 14.0);
+        let line = if album { a.center(a.w, 22.) } else { rect(a.x, a.y + 3.0, a.w, 14.0) };
         let bar = rect(line.x, line.cy() - 2.0, line.w, 4.0);
         let v = ((now / t.duration) as f32).clamp(0., 1.);
         ui.p.fill(bar, 2.0, c.track);
-        ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(4.0), 4.0), 2.0, tint);
+        let progress = rect(bar.x, bar.y, (bar.w * v).max(4.), bar.h);
+        if album {
+            if v > 0. {
+                ui.p.fill_gradient(progress, 2., &[(0., c.accent), (1., tint)], true);
+            }
+        } else {
+            ui.p.fill(progress, 2., tint);
+        }
         if t.can_seek {
             if ui.styled() {
                 ui.p.circle(bar.x + bar.w * v, bar.cy(), 6.5, smooth_core::color::Color::WHITE);
@@ -285,16 +325,27 @@ pub(super) fn transport_keys(
     next: Option<smooth_platform::media::Cmd>,
 ) {
     let c = ui.c;
-    let m = keys.center(128.0, 32.0);
-    let [p, k, n] = [0.0, 48.0, 96.0].map(|x| rect(m.x + x, m.y, 32.0, 32.0));
+    let large = ui.styled() && keys.h >= 42. && keys.w >= 140.;
+    let m = keys.center(if large { 140. } else { 128. }, 32.);
+    let p = rect(m.x, m.y, 32., 32.);
+    let n = rect(m.right() - 32., m.y, 32., 32.);
+    let d = if large { 40. } else { 32. };
+    let k = keys.center(d, d);
+    if large {
+        for (key, cmd) in [(p, &prev), (n, &next)] {
+            if cmd.is_some() {
+                ui.slab(key, 16., c.card);
+            }
+        }
+    }
     if let Some(cmd) = prev {
         ui.icon_button(p, g::PREV, tr("Previous"), Act::Media(cmd));
     }
     if let Some(cmd) = toggle {
-        ui.p.circle(k.cx(), k.cy(), 16.0, c.text);
+        ui.p.circle(k.cx(), k.cy(), d * 0.5, c.text);
         let ink = if c.dark { smooth_core::color::rgb(0x111114) } else { smooth_core::color::Color::WHITE };
-        ui.p.icon(if playing { g::PAUSE } else { g::PLAY }, k, 14.0, ink);
-        ui.spot(k, if playing { tr("Pause") } else { tr("Play") }, 16.0, Act::Media(cmd));
+        ui.p.icon(if playing { g::PAUSE } else { g::PLAY }, k, if large { 17. } else { 14. }, ink);
+        ui.spot(k, if playing { tr("Pause") } else { tr("Play") }, d * 0.5, Act::Media(cmd));
     }
     if let Some(cmd) = next {
         ui.icon_button(n, g::NEXT, tr("Next"), Act::Media(cmd));
@@ -314,11 +365,29 @@ pub fn focus(ui: &mut Ui) {
     }
     let Some(t) = st.timer.as_ref().or(st.finished_focus.as_ref()) else {
         ui.text(tr("Timer and focus"), head, 16., 600, c.text);
-        let mut start = a.cut_top(56.);
+        let roomy = ui.styled() && a.h >= 151.;
+        let mut start = a.cut_top(if roomy { 84. } else { 56. });
         let pick = start.cut_right(154.);
         start.cut_right(10.);
         let m = st.cfg.home.focus_minutes;
-        ui.button(start, Some(g::FOCUS), &format!("{}  ·  {m} {}", tr("Focus"), tr("min")), Kind::Primary, Act::Focus);
+        let label = format!("{}  ·  {m} {}", tr("Focus"), tr("min"));
+        if roomy && scenic(st) {
+            let scale = start.w / 340.;
+            let view = start.center(start.w, 104. * scale);
+            ui.p.scaled(view, scale, |p| super::finish::panorama(p, p.area(), st.cfg.look.finish, c.dark, true));
+            let base = rect(view.x, view.y, view.w * 0.76, view.h);
+            ui.p.fill_gradient(base, 12., &[(0., c.solid), (0.46, c.solid.alpha(0.94)), (1., c.solid.alpha(0.))], true);
+            let mut line = base.inset(12., 0.);
+            let play = line.cut_left(34.).center(34., 34.);
+            ui.p.fill(play, 17., c.accent);
+            ui.p.icon(g::PLAY, play, 14., c.on_accent);
+            line.cut_left(10.);
+            ui.text(tr("Focus"), rect(line.x, line.cy() - 23., line.w, 20.), 13., 600, c.dim);
+            ui.text(&format!("{m} {}", tr("min")), rect(line.x, line.cy() - 3., line.w, 27.), 18., 600, c.text);
+            ui.spot(view, &label, 12., Act::Focus);
+        } else {
+            ui.button(start, Some(g::FOCUS), &label, Kind::Primary, Act::Focus);
+        }
         ui.button(pick, Some(g::TODO), tr("Pick a task"), Kind::Normal, Act::Open(What::Todos));
         a.cut_top(16.);
         for n in [15, 5] {
@@ -344,27 +413,40 @@ pub fn focus(ui: &mut Ui) {
     ui.text(status, head, 16., 600, c.text);
     let mut actions = a.cut_bottom(36.);
     a.cut_bottom(12.);
-    if ui.styled() {
-        ui.slab(a, 16., c.card);
-        let ink = ui.ink(if paused {
+    let wide = ui.styled() && a.h >= 103.;
+    let ink = if ui.styled() {
+        ui.ink(if paused {
             Tone::Amber
         } else if ended {
             Tone::Mint
         } else {
             Tone::Iris
-        });
+        })
+    } else {
+        c.accent
+    };
+    if wide && scenic(st) {
+        let scene = rect(a.right() - 340., a.y, 340., 104.);
+        super::finish::landscape(ui, scene);
+        ui.p.fill_gradient(a, 16., &[(0., c.solid), (0.43, c.solid), (0.67, c.solid.alpha(0.))], true);
+        ui.p.stroke(a, 16., 1. / ui.p.scale, c.rim);
+    } else if ui.styled() {
+        ui.slab(a, 16., c.card);
         ui.p.fill(a, 16., ink.alpha(0.08));
     } else {
         ui.p.fill(a, 16., c.accent.alpha(0.11));
     }
     let mut info = a.inset(14., 0.);
-    let icon = info.cut_left(46.);
+    let icon = info.cut_left(if wide { 70. } else { 46. });
     let left = t.left().as_secs_f32();
     if ended {
-        ui.p.circle(icon.cx(), icon.cy(), 21., c.accent);
-        ui.p.icon(g::CHECK, icon, 20., c.on_accent);
+        ui.p.circle(icon.cx(), icon.cy(), if wide { 29. } else { 21. }, ink);
+        ui.p.icon(g::CHECK, icon, if wide { 26. } else { 20. }, if wide { c.solid } else { c.on_accent });
     } else {
-        ui.p.ring(icon.cx(), icon.cy(), 19., 4., left / t.total.max(1) as f32, c.accent, c.track);
+        if wide {
+            ui.p.circle(icon.cx(), icon.cy(), 29., ink.alpha(0.07));
+        }
+        ui.p.ring(icon.cx(), icon.cy(), if wide { 29. } else { 19. }, if wide { 5. } else { 4. }, left / t.total.max(1) as f32, ink, c.track);
         ui.p.icon(
             if paused {
                 g::PAUSE
@@ -374,20 +456,32 @@ pub fn focus(ui: &mut Ui) {
                 g::TIMER
             },
             icon,
-            15.,
-            c.accent,
+            if wide { 22. } else { 15. },
+            ink,
         );
     }
     info.cut_left(12.);
     let time = if ended { format!("{} {}", t.total / 60, tr("min")) } else { countdown(left.ceil() as i64) };
-    let size = if ended { 22. } else { 28. };
-    let w = (ui.p.measure(&time, size, 600) + 8.).min(164.);
-    ui.text(&time, info.cut_left(w), size, 600, c.text);
-    info.cut_left(8.);
-    if let Some(i) = linked {
-        ui.text(&st.todos[i].text, info, 14., 550, c.text);
-    } else if !ended {
-        ui.right(&smooth_core::i18n::exact(t.total), info, 14., 500, c.dim);
+    if wide {
+        let subtitle = linked.map(|i| st.todos[i].text.as_str());
+        let y = info.cy() - if ended && subtitle.is_none() { 21. } else { 33. };
+        ui.text(&time, rect(info.x, y, 171., 42.), if ended { 26. } else { 32. }, 600, c.text);
+        let line = rect(info.x, y + 42., 154., 21.);
+        if let Some(task) = subtitle {
+            ui.text(task, line, 13.5, 550, c.text);
+        } else if !ended {
+            ui.text(&smooth_core::i18n::exact(t.total), line, 13., 500, c.dim);
+        }
+    } else {
+        let size = if ended { 22. } else { 28. };
+        let w = (ui.p.measure(&time, size, 600) + 8.).min(164.);
+        ui.text(&time, info.cut_left(w), size, 600, c.text);
+        info.cut_left(8.);
+        if let Some(i) = linked {
+            ui.text(&st.todos[i].text, info, 14., 550, c.text);
+        } else if !ended {
+            ui.right(&smooth_core::i18n::exact(t.total), info, 14., 500, c.dim);
+        }
     }
     if let Some(id) = t.todo_id.as_ref().filter(|_| linked.is_some()) {
         ui.button(actions.cut_right(112.), Some(g::CHECK), tr("Mark done"), if ended { Kind::Primary } else { Kind::Normal }, Act::TodoFinish(id.clone()));

@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
 pub mod clips;
@@ -182,7 +182,9 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::CodexDone => (198.0, 38.0),
         What::Home => home::size(st, ctx),
         What::Calendar => home::calendar_size(st, ctx),
+        What::Player if st.cfg.look.finish != smooth_core::config::Finish::Classic && ctx.w >= 496. && ctx.h >= 360. => (464., 164.),
         What::Player => (408., 116.),
+        What::Focus if st.cfg.look.finish != smooth_core::config::Finish::Classic && ctx.h >= 384. => (456., 230.),
         What::Focus => (456., 202.),
         What::Todos => home::todos_size(st, ctx),
         What::Start => start::size(st, ctx),

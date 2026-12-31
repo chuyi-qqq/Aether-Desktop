@@ -274,6 +274,7 @@ Glass = Стекло
 Glass style = Стиль стекла
 Aurora = Сияние
 Sunset = Закат
+Pine = Сосны
 Classic = Классика
 Theme = Тема
 Like Windows = Как в Windows

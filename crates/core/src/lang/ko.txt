@@ -276,6 +276,7 @@ Glass = 유리 효과
 Glass style = 유리 스타일
 Aurora = 오로라
 Sunset = 노을
+Pine = 솔숲
 Classic = 클래식
 Theme = 테마
 Like Windows = Windows와 같게

@@ -277,6 +277,7 @@ Glass = ガラス
 Glass style = ガラスのスタイル
 Aurora = オーロラ
 Sunset = 夕焼け
+Pine = 松林
 Classic = クラシック
 Theme = テーマ
 Like Windows = Windowsに合わせる

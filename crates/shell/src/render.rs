@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! Draws any view into a file, without touching the screen: `smooth --render home out.png`.
 //! Used to look at the interface while working on it, and for the pictures in the docs.
 use crate::state::*;
@@ -43,6 +43,7 @@ pub fn run(args: &[String]) -> Result<()> {
             st.cfg.look.finish = match style {
                 "classic" => Finish::Classic,
                 "sunset" => Finish::Sunset,
+                "pine" => Finish::Pine,
                 _ => Finish::Aurora,
             };
             st.pal = st.cfg.look.palette(st.pal.dark, st.accent);
@@ -158,6 +159,20 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Calendar
         }
         "player" => What::Player,
+        "player-blank" | "player-live" => {
+            let t = st.track.as_mut()?;
+            t.cover = None;
+            st.cover = None;
+            t.artist.clear();
+            t.playing = name == "player-live";
+            t.can_seek = false;
+            t.can_next = false;
+            t.can_prev = false;
+            t.duration = if t.playing { 0. } else { 214. };
+            t.clock = os::media::Clock::Missing;
+            t.position = 0.;
+            What::Player
+        }
         "workspace" => What::Island(Island::Workspace),
         "focus" => What::Focus,
         "focus-task" | "focus-paused" | "focus-end" | "todos-active" => {
@@ -827,6 +842,8 @@ mod control_tests {
                 "month",
                 "week",
                 "player",
+                "player-blank",
+                "player-live",
                 "focus",
                 "focus-task",
                 "focus-paused",
@@ -845,12 +862,14 @@ mod control_tests {
                 "power",
                 "clips",
                 "settings",
+                "settings-look",
             ] {
                 let mut st = demo(true, None, None);
                 st.cfg.bar = Default::default();
                 st.cfg.home = Default::default();
                 let v = match name {
                     "settings" => What::Settings(Page::Desktop),
+                    "settings-look" => What::Settings(Page::Look),
                     "wifi" => What::Quick(Quick::Wifi),
                     "sound" => What::Quick(Quick::Sound),
                     "bluetooth" => What::Quick(Quick::Bluetooth),
@@ -870,7 +889,7 @@ mod control_tests {
                     st.selected = 6;
                 }
                 let size = views::size(&st, &gfx.shared, ctx, &v);
-                let r = if name == "settings" { layout::sheet(ctx, size, None) } else { layout::popover(&st, ctx, rect(w * 0.5, h - 40., 1., 1.), size) };
+                let r = if matches!(v, What::Settings(_)) { layout::sheet(ctx, size, None) } else { layout::popover(&st, ctx, rect(w * 0.5, h - 40., 1., 1.), size) };
                 let check = |a: Rect, width: f32, height: f32| {
                     assert!(a.x >= -1. && a.y >= -1. && a.w > 0. && a.h > 0. && a.right() <= width + 1. && a.bottom() <= height + 1., "{w}x{h} {name} {a:?} in {width}x{height}");
                 };
@@ -906,7 +925,9 @@ mod control_tests {
                             assert!(ui.out.body.is_some_and(|(a, total)| total >= 360. && a.h >= 39. && a.h <= 161.));
                             assert!(!spots.iter().any(|s| matches!(s.act, Act::Media(_) | Act::Tab(_) | Act::Timer(_) | Act::TimerPause)));
                         }
-                        "player" => {
+                        "player" | "player-blank" | "player-live" => {
+                            assert_eq!(spots.iter().any(|s| matches!(s.act, Act::Slide(Slide::Seek))), name == "player");
+                            assert_eq!(spots.iter().any(|s| matches!(s.act, Act::Media(os::media::Cmd::Next))), name == "player");
                             assert!(spots.iter().any(|s| matches!(s.act, Act::Media(os::media::Cmd::Toggle))));
                             assert!(!spots.iter().any(|s| matches!(s.act, Act::Day(_) | Act::Tab(_) | Act::Timer(_) | Act::TimerPause)));
                         }
@@ -942,6 +963,13 @@ mod control_tests {
                             views::body(&mut body, &v);
                             for spot in &body.out.spots {
                                 check(spot.r, a.w, total);
+                            }
+                            if name == "settings-look" {
+                                let cards: Vec<_> = body.out.spots.iter().filter(|s| s.detail == smooth_core::i18n::tr("Glass style") && matches!(s.role, Role::Radio(_))).collect();
+                                assert_eq!(cards.len(), smooth_core::config::Finish::ALL.len());
+                                assert_eq!(cards.iter().filter(|s| matches!(s.role, Role::Radio(true))).count(), 1);
+                                assert!(cards.iter().all(|s| s.r.w >= 80. && s.r.h >= 56. && s.r.bottom() <= a.h));
+                                assert!(cards.windows(2).all(|pair| pair[0].r.right() < pair[1].r.x));
                             }
                             if name.starts_with("todos") {
                                 let hits = &body.out.spots;
@@ -998,6 +1026,7 @@ mod control_tests {
             let start = Instant::now();
             for (q, page) in [
                 ("媒体中心", Some(Page::Home)),
+                ("松岚", Some(Page::Look)),
                 ("网易云", Some(Page::Home)),
                 ("同步歌词", Some(Page::Home)),
                 ("lrc", Some(Page::Home)),

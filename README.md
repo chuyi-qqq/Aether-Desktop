@@ -10,26 +10,34 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.8/Aether-Desktop-v0.5.0-preview.8-Windows-x64.zip"><strong>下载 Windows 版 ↓</strong></a>　·
-  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/tag/v0.5.0-preview.8">v0.5.0-preview.8 预发布</a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.9/Aether-Desktop-v0.5.0-preview.9-Windows-x64.zip"><strong>下载 Windows 版 ↓</strong></a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/tag/v0.5.0-preview.9">v0.5.0-preview.9 预发布</a>　·
   <a href="#快速上手">快速上手</a>　·
   <a href="RECOVERY.md">升级与恢复</a>　·
   <a href="https://github.com/chuyi-qqq/Aether-Desktop/issues">反馈问题</a>
 </p>
 
-**v0.5.0-preview.8 预发布**　点时间看山景日历，在开始菜单输入 `=` 打开速算。想换配色，在「设置 → 桌面美化 → 颜色与动效 → 玻璃风格」选择极光、暮霞或经典。
+**v0.5.0-preview.9 预发布**　在设置里搜索「松岚」，点预览卡换上青绿松林。点时间看山景日历，点歌名打开唱片播放器，点工具 Dock 的靶心开始专注。
 
-![新版 Dock 左侧显示双行歌词，右侧显示微信输入法和中文模式](docs/images/dock-058.png)
+![新版 Dock 左侧显示双行歌词，右侧显示微信输入法和中文模式](docs/images/dock-059.png)
 
 [本版更新说明](RELEASE.md)　·　[功能与使用说明](PREVIEW.md)　·　[验证结果和已知限制](VALIDATION.md)
+
+## 松岚与唱片播放器
+
+在 **设置 → 桌面美化 → 颜色与动效 → 玻璃风格** 直接对比极光、暮霞、松岚和经典。松岚的日历和专注面板会随明暗主题切换日光与月色。想保留紧凑的播放器和专注面板，可以选择「经典」。
+
+<img src="docs/images/style-059.png" width="49%" alt="四种玻璃风格的预览卡，已选松岚"> <img src="docs/images/player-059.png" width="49%" alt="唱片式封面、进度条与播放控制">
+
+点 Dock 的曲名或封面查看播放器。没有专辑封面时会显示应用图标。右侧播放键可以直接暂停或继续，调节音量时会出现分段刻度。
 
 ## 从 Dock 打开你的桌面
 
 固定常用应用，切换窗口，把音乐和性能曲线留在手边。需要安静时，打开游戏免打扰，让 Aether 在游戏进入前台时收起界面、暂停提示音并交还快捷键。
 
-<img src="docs/images/calendar-058.png" width="43%" alt="极光浅色日历和当天日程"> <img src="docs/images/quick-058.png" width="44%" alt="暮霞深色控制中心和亮度、音量滑杆">
+<img src="docs/images/calendar-059.png" width="43%" alt="松岚浅色日历和当天日程"> <img src="docs/images/quick-058.png" width="44%" alt="暮霞深色控制中心和亮度、音量滑杆">
 
-*上方 Dock、日历、控制中心及下方速算和工具 Dock 由 preview.8 绘制。其他图片保留早期界面示例，均使用演示数据。*
+*新版 Dock、日历、播放器、风格卡和专注面板由 preview.9 绘制。其他配图沿用早期版本。所有画面均使用演示数据。*
 
 | 打开哪里 | 可以做什么 |
 | --- | --- |
@@ -60,7 +68,7 @@
 
 <p>
   <img src="docs/images/todos-056.png" width="40%" alt="待办清单中每条未完成任务右侧都有靶心按钮">
-  <img src="docs/images/focus-056.png" width="47%" alt="关联待办的专注面板，可暂停、加时、结束或完成待办">
+  <img src="docs/images/focus-059.png" width="47%" alt="关联待办的专注面板，可暂停、加时、结束或完成待办">
 </p>
 
 点「结束」只停表，点「完成待办」会同时停表并勾选任务。倒计时归零不会自动勾选。专注期间仅静音 Aether 的提醒。
@@ -83,8 +91,8 @@
 
 ## 快速上手
 
-1. 下载 [Windows x64 便携包](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.8/Aether-Desktop-v0.5.0-preview.8-Windows-x64.zip)，解压到可写目录。已有旧版请先看[迁移说明](RECOVERY.md)。
-2. 退出其他 Aether 副本。在 `v0.5.0-preview.8\体验版` 文件夹里打开 PowerShell，先试用。此模式保留 Windows 任务栏和系统快捷键。
+1. 下载 [Windows x64 便携包](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.9/Aether-Desktop-v0.5.0-preview.9-Windows-x64.zip)，解压到可写目录。已有旧版请先看[迁移说明](RECOVERY.md)。
+2. 退出其他 Aether 副本。在 `v0.5.0-preview.9\体验版` 文件夹里打开 PowerShell，先试用。此模式保留 Windows 任务栏和系统快捷键。
 
    ```powershell
    .\Aether.exe --try
@@ -95,11 +103,11 @@
 **保留设置与自启**　正常退出旧版，备份 `AetherData`，将副本放在新程序旁边。若新旧两版都使用同一父目录下的 `v版本号\体验版\Aether.exe` 结构，新版首次正常启动后会接续已开启的自启项。若旧版直接放在解压根目录，请先在旧版关闭自启，再在新版按需启用。Windows 已禁用的启动项保持禁用。
 
 > [!IMPORTANT]
-> **从 0.4.6 或更早版本升级**　如果旧版接管过目录、磁盘或“此电脑”，请在移动或删除旧程序前，用旧版设置关闭关联，或在原路径运行旧程序的 `--restore-folders`。退出后备份 `AetherData`，再把副本放到新程序旁边。0.5.0-preview.8 不会自动清理其他路径的关联。
+> **从 0.4.6 或更早版本升级**　如果旧版接管过目录、磁盘或“此电脑”，请在移动或删除旧程序前，用旧版设置关闭关联，或在原路径运行旧程序的 `--restore-folders`。退出后备份 `AetherData`，再把副本放到新程序旁边。0.5.0-preview.9 不会自动清理其他路径的关联。
 
 ### 文件管理和任务管理
 
-- **[Arke](https://github.com/Koimsurai/Arke)**　0.5.0-preview.8 仅保留启动偏好和只读状态检查。文件夹与 <kbd>Win</kbd> + <kbd>E</kbd> 由 Windows 或 Arke 管理。关闭 Aether 里的「优先使用 Arke」不会撤销 Arke 自己的系统接管。
+- **[Arke](https://github.com/Koimsurai/Arke)**　0.5.0-preview.9 仅保留启动偏好和只读状态检查。文件夹与 <kbd>Win</kbd> + <kbd>E</kbd> 由 Windows 或 Arke 管理。关闭 Aether 里的「优先使用 Arke」不会撤销 Arke 自己的系统接管。
 - **[Argus](https://github.com/Ray-lea/Argus)**　可从 Dock 打开任务管理或性能页。是否让 Aether 处理 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Esc</kbd> 可单独设置。
 
 两款应用均为可选项，各自安装和更新。未识别到安装版或无法创建进程时，Aether 请求 Windows 打开对应工具。若系统另有关联，Windows 仍可能转交给第三方。
