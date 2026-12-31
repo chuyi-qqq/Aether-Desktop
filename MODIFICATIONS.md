@@ -1,6 +1,12 @@
-# Aether Desktop 0.5.0-preview.9 修改说明
+# Aether Desktop 0.5.0-preview.10 修改说明
 
 Aether Desktop contributors 于 2026-12-27 至 2027-01-01 修改 [fursonek / Smooth 0.6.0](https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f)。保留上游许可和原作者信息，详见[来源与致谢](CREDITS.md)。
+
+## 0.5.0-preview.10 · 2027-01-01，灯塔天气与 Dock
+
+- 新增 views/forecast.rs，使用原生 Direct2D 绘制天气符号、灯塔海岸、温度曲线和逐日温差。按可用数据决定高度，短窗口复用现有滚动区域。沿用同一 Open-Meteo 请求，增加小时昼夜字段。过滤缺失的温度和无效区间，按当地日期判断今天。
+- 调整状态区、工具 Dock、性能图和活动应用标记。控制中心区分开关和详情箭头，保留滑杆拖动区域及后台图标的原有处理方式。不增加定时器、常驻进程或依赖。
+- 增加天气解析、极端温差、紧凑布局、实际点击入口及从个位数到两位数预览版的自启迁移测试。
 
 ## 0.5.0-preview.9 · 2027-01-01，松岚与唱片播放器
 

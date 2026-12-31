@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
 use smooth_core::color::Color;
 use smooth_core::date::{self, Date};
@@ -327,7 +327,7 @@ pub fn files(link: &Link, query: String) {
 
 pub fn weather(link: &Link, t: &Town) {
     let url = format!(
-        "https://api.open-meteo.com/v1/forecast?latitude={:.3}&longitude={:.3}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&hourly=temperature_2m,weather_code,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=7",
+        "https://api.open-meteo.com/v1/forecast?latitude={:.3}&longitude={:.3}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&hourly=temperature_2m,weather_code,precipitation_probability,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=7",
         t.lat, t.lon
     );
     let link = link.clone();

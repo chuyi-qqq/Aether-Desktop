@@ -1,4 +1,46 @@
-# Aether Desktop v0.5.0-preview.9
+# Aether Desktop v0.5.0-preview.10
+
+## 2027-01-01 · 灯塔天气与 Dock
+
+[**下载 Windows 11 x64 便携版**](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.10/Aether-Desktop-v0.5.0-preview.10-Windows-x64.zip) · [SHA-256 校验](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.10/SHA256SUMS.txt) · [完整源码](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.10/Aether-Desktop-v0.5.0-preview.10-source.zip) · [English](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.10/README.en.md)
+
+**点温度看天气，点时间看日历。** 新版在一张面板里展示接下来几小时的气温和降水概率，还能对比未来五天的冷暖。
+
+<img src="https://raw.githubusercontent.com/chuyi-qqq/Aether-Desktop/v0.5.0-preview.10/docs/images/weather-0510.png" width="48%" alt="白天的海岸灯塔、气温曲线和五日预报"> <img src="https://raw.githubusercontent.com/chuyi-qqq/Aether-Desktop/v0.5.0-preview.10/docs/images/weather-night-0510.png" width="48%" alt="松岚深色主题下的月夜灯塔，今天的温度条上标出了当前气温">
+
+## 灯塔天气
+
+在 **设置 → 效率工具 → 天气与日历** 选好城市，再点 Dock 上的天气图标或温度。海岸的昼夜和晴雨跟随所选城市，Windows 深色模式只影响面板配色。
+
+- **出门前**　看体感温度、风速和湿度。曲线通常每两小时取一个点，最多显示 7 个时点。下方的百分比表示降水概率，低于 10% 时省略。
+- **看未来几天**　五天的最低温和最高温共用一把刻度。当前气温落在今天的预报范围内时，圆点标出它的位置。
+- **小屏和缺测**　空间不足时可在面板内滚动。只有实况时会收起预报区。选择纯色背景或关闭 Windows 透明效果后，天气图标会替代海岸插画。
+
+## Dock 与控制中心
+
+![新版 Dock 的性能曲线、工具图标与日期卡](https://raw.githubusercontent.com/chuyi-qqq/Aether-Desktop/v0.5.0-preview.10/docs/images/dock-0510.png)
+
+- **时间和日期**　宽屏中文单栏新增月日卡和星期，点任一处都能打开日历。窄屏与双栏继续使用紧凑时钟。
+- **性能与工具**　CPU、内存、GPU 分区显示，曲线末端的圆点代表最新读数。剪贴板、专注和待办有了各自的图标和颜色，点击仍直达对应工具。
+- **控制中心**　连接状态和详情箭头更容易区分，后台图标集中在一起。亮度和音量仍可直接拖动。
+
+<img src="https://raw.githubusercontent.com/chuyi-qqq/Aether-Desktop/v0.5.0-preview.10/docs/images/quick-0510.png" width="380" alt="控制中心里的连接状态、亮度、音量与后台图标">
+
+喜欢原布局可在 **设置 → 桌面美化 → 颜色与动效 → 玻璃风格** 选择「经典」。本次插画和图表都由原生界面绘制，复用已有的天气请求，没有增加后台进程、定时器或依赖。
+
+## 升级与首次试用
+
+1. **先备份**　曾用旧版接管文件夹或 Win+E 的用户，请先按[升级与恢复](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.10/RECOVERY.md)解除旧关联。正常退出旧版，备份整个 `AetherData`，保留旧版程序和原路径。
+2. **保留设置**　把解压得到的 `v0.5.0-preview.10` 文件夹放在旧版文件夹旁。将备份的 `AetherData` 副本放在新版的 `体验版\Aether.exe` 旁，避免覆盖已有数据。两版目录结构相同时，正常启动新版可接续已启用的登录自启。手动创建的快捷方式需更新目标。
+3. **首次试用**　在程序目录运行 `.\Aether.exe --try` 可保留系统任务栏和快捷键。正常模式默认隐藏 Windows 任务栏并接管部分快捷键，退出时可在设置中选择「退出并恢复」。
+
+## 验证范围
+
+374 项常规测试和 16 项专项检查通过。离屏检查覆盖 425 个场景和 306 个紧凑布局，经典风格的 11 张对照图与 preview.9 逐字节一致。升级后核对了配置、工作台数据、登录启动项和 Dock 入口。未实际重启 Windows，未实测多台物理显示器的高刷表现或长时间游戏。配图使用演示数据。
+
+[使用说明](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.10/PREVIEW.md) · [验证记录](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.10/VALIDATION.md) · [来源与致谢](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.10/CREDITS.md) · [与 preview.9 比较](https://github.com/chuyi-qqq/Aether-Desktop/compare/v0.5.0-preview.9...v0.5.0-preview.10)
+
+# 历史版本 · Aether Desktop v0.5.0-preview.9
 
 ## 2027-01-01 · 松岚与唱片播放器
 

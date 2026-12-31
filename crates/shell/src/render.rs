@@ -9,7 +9,7 @@ use smooth_core::color::{rgb, Color};
 use smooth_core::config::{Config, Island};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
-use smooth_core::feeds::{Sky, Town, Weather};
+use smooth_core::feeds::{Hour, Sky, Town, Weather};
 use smooth_core::ics::Event;
 use smooth_core::removal::{Entry, Remove};
 use smooth_core::stash::{Picture, Sort, StashKind};
@@ -315,6 +315,43 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "sound" => What::Quick(Quick::Sound),
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,
+        "weather-clear" | "weather-moon" | "weather-fog" | "weather-snow" | "weather-storm" | "weather-rain" | "weather-cloudy" | "weather-empty" => {
+            let w = st.weather.as_mut()?;
+            w.day = !matches!(name, "weather-moon" | "weather-storm");
+            w.sky = match name {
+                "weather-fog" => Sky::Fog,
+                "weather-rain" => Sky::Rain,
+                "weather-cloudy" => Sky::Cloudy,
+                "weather-storm" => Sky::Storm,
+                "weather-snow" => {
+                    w.temp = -11.;
+                    w.feels = -15.;
+                    Sky::Snow
+                }
+                "weather-empty" => {
+                    w.days.clear();
+                    w.hours.clear();
+                    Sky::Cloudy
+                }
+                _ => Sky::Clear,
+            };
+            for (i, (_, lo, hi, sky)) in w.days.iter_mut().enumerate() {
+                *lo = w.temp - 6. + (i % 4) as f32;
+                *hi = w.temp + 2. + (i % 3) as f32;
+                if i == 0 || name == "weather-snow" {
+                    *sky = w.sky;
+                }
+            }
+            let kinds = [Sky::Clear, Sky::Partly, Sky::Cloudy, Sky::Fog, Sky::Rain, Sky::Snow, Sky::Storm];
+            for (i, h) in w.hours.iter_mut().step_by(2).enumerate().take(7) {
+                h.sky = if i == 0 { w.sky } else { kinds[i] };
+                h.temp = w.temp + [0., 1., 0., -2., -5., -4., -5.][i];
+                if !w.day {
+                    h.day = false;
+                }
+            }
+            What::Weather
+        }
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-input" => {
@@ -792,13 +829,19 @@ pub(crate) fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> Sta
     st.events = vec![ev("Design review", "Small room", 0, 990, 45), ev("Dinner with Ola", "", 0, 1140, 90), ev("Dentist", "", 2, 600, 30), ev("Release day", "", 4, 540, 60)];
     st.own = vec![OwnEvent { title: "Call the bank".into(), start: day.at(17 * 60 + 30) }];
     st.weather = Some(Weather {
+        today: day,
         temp: 17.0,
         feels: 15.4,
         wind: 14.0,
         humidity: 62.0,
         sky: Sky::Partly,
         day: true,
-        hours: (0..24).map(|i| (((16 + i) % 24) as u8, 17.0 - i as f32 * 0.4, if i % 5 == 3 { Sky::Rain } else { Sky::Partly }, i as f32 * 7.0 % 60.0)).collect(),
+        hours: (0..24)
+            .map(|i| {
+                let hour = ((16 + i) % 24) as u8;
+                Hour { hour, temp: 17. - i as f32 * 0.4, sky: if i % 5 == 3 { Sky::Rain } else { Sky::Partly }, rain: i as f32 * 7. % 60., day: (6..21).contains(&hour) }
+            })
+            .collect(),
         days: (0..7).map(|i| (day.add(i), 6.0 + i as f32, 15.0 + (i % 3) as f32 * 2.0, [Sky::Partly, Sky::Rain, Sky::Clear][i as usize % 3])).collect(),
     });
     let win = |label: &str, used, left, length| Window { label: label.into(), used, resets_at: utc + left, length };
@@ -863,6 +906,8 @@ mod control_tests {
                 "clips",
                 "settings",
                 "settings-look",
+                "weather",
+                "weather-empty",
             ] {
                 let mut st = demo(true, None, None);
                 st.cfg.bar = Default::default();
@@ -902,6 +947,14 @@ mod control_tests {
                     let spots = &ui.out.spots;
                     match name {
                         "search" => assert!(ui.out.body.is_some()),
+                        "weather" | "weather-empty" => {
+                            assert!(r.h <= h - 24.);
+                            if name == "weather-empty" {
+                                assert!(ui.out.body.is_none() && r.h <= 204.);
+                            } else if r.h < 489.5 {
+                                assert!(ui.out.body.is_some_and(|(a, height)| height > a.h && height >= 454.));
+                            }
+                        }
                         "tools" => assert_eq!(spots.iter().filter(|s| matches!(s.act, Act::QuickTools(Some(_)))).count(), 6),
                         name if name.starts_with("tools-") => {
                             let copies = spots.iter().filter(|s| matches!(s.act, Act::Result(_))).count();
@@ -1173,6 +1226,14 @@ mod control_tests {
                     "windows",
                     "media-preview",
                     "weather",
+                    "weather-moon",
+                    "weather-cloudy",
+                    "weather-rain",
+                    "weather-snow",
+                    "weather-fog",
+                    "weather-storm",
+                    "weather-clear",
+                    "weather-empty",
                     "pill-code",
                     "pill-volume",
                     "pill-timer",
@@ -1195,7 +1256,15 @@ mod control_tests {
                         cases[idx].clone()
                     } else {
                         let name = states[idx - cases.len()];
-                        if name.starts_with("tools") || name.starts_with("pill-") || name.starts_with("focus") || name.starts_with("todos") || name == "month" || name == "notes" || name == "search" {
+                        if name.starts_with("weather-")
+                            || name.starts_with("tools")
+                            || name.starts_with("pill-")
+                            || name.starts_with("focus")
+                            || name.starts_with("todos")
+                            || name == "month"
+                            || name == "notes"
+                            || name == "search"
+                        {
                             st = demo(dark, None, None);
                             st.cfg.home.notifications = true;
                         }

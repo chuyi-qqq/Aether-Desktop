@@ -3,6 +3,7 @@
 pub mod bar;
 pub mod clips;
 mod finish;
+mod forecast;
 pub mod home;
 pub mod menu;
 pub mod quick;

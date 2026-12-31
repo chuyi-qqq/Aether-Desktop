@@ -317,6 +317,39 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     f.gap(7.0);
 }
 
+fn tool_icon(p: &smooth_compose::Painter, icon: char, ink: Color) {
+    match icon {
+        g::STASH => {
+            p.fill(rect(6., 5., 18., 21.), 4., ink);
+            p.fill(rect(8., 8., 14., 15.5), 2., Color::WHITE.alpha(0.91));
+            p.fill(rect(10., 3., 10., 6.), 2., ink);
+            p.fill(rect(12., 5., 6., 1.5), 0.75, Color::WHITE);
+            for (y, w) in [(12., 10.), (15.5, 10.), (19., 6.)] {
+                p.fill(rect(10., y, w, 1.55), 0.75, ink.mix(Color::BLACK, 0.19));
+            }
+        }
+        g::FOCUS => {
+            p.circle(15., 15., 11., ink.alpha(0.14));
+            for (rad, width) in [(10., 2.2), (5.6, 1.8)] {
+                p.arc(15., 15., rad, width, 0.2, 1., ink);
+            }
+            p.circle(15., 15., 2.6, ink);
+            p.polygon((15., 15.), &[(-1., -0.5), (4.8, -6.3), (5.2, -9.8), (9., -13.), (9., -9.), (12.8, -9.), (9.5, -5.), (6.3, -4.8), (0.4, 1.)], ink);
+        }
+        _ => {
+            for (i, y) in [8., 15., 22.].into_iter().enumerate() {
+                p.fill(rect(12., y - 1., if i == 2 { 10. } else { 13. }, 2.2), 1.1, ink);
+                if i == 0 {
+                    p.circle(6.5, y, 4., ink);
+                    p.polygon((6.5, y), &[(-2.8, 0.), (-1.8, -1.), (-0.6, 0.35), (1.9, -2.), (2.8, -1.), (-0.6, 2.35)], Color::WHITE);
+                } else {
+                    p.arc(6.5, y, 2.2, 1.6, 0., 1., ink);
+                }
+            }
+        }
+    }
+}
+
 fn workspace(f: &mut Flow, st: &State) {
     let cell = (f.h - 10.).clamp(32., 42.);
     f.gap(6.);
@@ -338,12 +371,13 @@ fn workspace(f: &mut Flow, st: &State) {
                 };
                 let fg = ui.ink(tone);
                 let tile = hit.inset(4., 4.);
+                let radius = tile.h * 0.31;
                 if active {
-                    ui.accent_tile(tile, 11.);
-                    c.on_accent
+                    ui.enamel(tile, radius, if paused { ui.ink(Tone::Amber) } else { fg });
+                    c.solid
                 } else {
-                    ui.slab(tile, 11., c.card);
-                    ui.p.fill(tile, 11., fg.alpha(0.075));
+                    ui.slab(tile, radius, c.card);
+                    ui.p.fill_gradient(tile, radius, &[(0., fg.alpha(0.025)), (1., fg.alpha(0.19))], false);
                     fg
                 }
             } else if active {
@@ -352,7 +386,12 @@ fn workspace(f: &mut Flow, st: &State) {
             } else {
                 c.text
             };
-            ui.p.icon(icon, hit, cell * if styled { 0.46 } else { 0.5 }, ink);
+            if styled && !active {
+                let tile = hit.center(cell * 0.72, cell * 0.72);
+                ui.p.scaled(tile, tile.w / 30., |p| tool_icon(p, icon, ink));
+            } else {
+                ui.p.icon(icon, hit, cell * 0.5, ink);
+            }
             if ended || paused {
                 let badge = rect(hit.right() - 15., hit.y, 15., 15.);
                 ui.p.circle(badge.cx(), badge.cy(), 7.5, c.accent);
@@ -386,13 +425,22 @@ fn performance(f: &mut Flow, st: &State) {
     for (i, light) in [(0, 0x76daff), (1, 0xbfaaff), (4, 0xff96bb)] {
         f.add(77., |ui, r| {
             let label = METRICS[i];
-            let now = st.performance.back().and_then(|s| s.v[i]);
+            let now = st.performance.back().and_then(|s| s.v[i]).filter(|v| v.is_finite());
             let v = now.map_or_else(|| "—".to_owned(), |n| format!("{:.0}%", n.clamp(0., 100.)));
             let text = format!("{label} {v}  ·  打开性能监控");
             let spot = ui.spot(r.inset(0., 3.), label, 10., Act::Performance(i));
             spot.detail = v.clone();
             spot.tip = Some(text);
-            if i != 0 {
+            if ui.styled() {
+                let color = ui.ink(match i {
+                    0 => Tone::Ocean,
+                    1 => Tone::Iris,
+                    _ => Tone::Rose,
+                });
+                let plate = r.inset(1.5, 4.);
+                ui.p.fill(plate, 10., c.card);
+                ui.p.fill_gradient(plate, 10., &[(0., color.alpha(0.018)), (1., color.alpha(if c.dark { 0.14 } else { 0.095 }))], false);
+            } else if i != 0 {
                 ui.p.fill(rect(r.x, r.cy() - 10., 1., 20.), 0.5, c.text.alpha(0.16));
             }
             let tint = smooth_core::color::rgb(if c.dark { light } else { COLORS[i] });
@@ -410,10 +458,13 @@ fn performance(f: &mut Flow, st: &State) {
             ui.text(label, label_area.cut_left(27.), 10.7, 600, ink);
             ui.right(&v, label_area, 11.8, 650, c.text);
             a.cut_top(2.);
+            if ui.styled() {
+                a = a.inset(2., 1.);
+            }
             let mut chart = [0.; 24];
             let mut count = 0;
             for (slot, sample) in chart.iter_mut().rev().zip(st.performance.iter().rev()) {
-                let Some(value) = sample.v[i] else { break };
+                let Some(value) = sample.v[i].filter(|v| v.is_finite()) else { break };
                 *slot = (value / 100.).clamp(0., 1.);
                 count += 1;
             }
@@ -423,9 +474,11 @@ fn performance(f: &mut Flow, st: &State) {
                 _ => {
                     let left = (24 - count) as f32 * a.w / 23.;
                     a.cut_left(left);
-                    ui.p.chart(a, &chart[24 - count..], 1.5, tint, i != 1);
+                    ui.p.chart(a, &chart[24 - count..], 1.5, tint, ui.styled() || i != 1);
                     if ui.styled() {
-                        ui.p.circle(a.right(), a.bottom() - chart[23] * a.h, 2.1, tint);
+                        let y = a.bottom() - chart[23] * a.h;
+                        ui.p.circle(a.right(), y, 3.2, c.solid);
+                        ui.p.circle(a.right(), y, 2.25, tint);
                     }
                 }
             }
@@ -483,7 +536,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, header: bool) {
             }
             if let Some(w) = &st.weather {
                 chunk(f, tr("Weather"), degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {
-                    f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
+                    if st.cfg.look.finish != smooth_core::config::Finish::Classic {
+                        f.add(23., |ui, r| super::forecast::symbol(ui, r.center(22., 22.), w.sky, w.day));
+                    } else {
+                        f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
+                    }
                     f.gap(5.0);
                     f.text(&degrees(st, w.temp), 13.0, 600, c.text);
                 });
@@ -571,12 +628,27 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, header: bool) {
             let date = format!("{}月{}日", day.m, day.d);
             let dw = f.sh.measure(&date, 11.0, 450, None).0;
             let tw = f.sh.measure(&clock, 13.0, 650, None).0;
-            f.add((tw.max(dw).ceil() + 10.0).max(62.0), |ui, r| {
+            let sheet = !st.cfg.bar.dual() && ctx.w >= 1280. && st.cfg.look.finish != smooth_core::config::Finish::Classic && smooth_core::i18n::tag().starts_with("zh");
+            let width = if sheet { tw.ceil().max(46.) + 42. } else { (tw.max(dw).ceil() + 10.).max(62.) };
+            f.add(width, |ui, r| {
                 if ui.styled() {
                     ui.slab(r.center(r.w, (r.h - 10.).clamp(34., 44.)), 11., c.card);
                 }
-                ui.center(&clock, rect(r.x, r.cy() - 16.5, r.w, 18.0), 13.0, 650, c.text);
-                ui.center(&date, rect(r.x, r.cy() + 0.5, r.w, 16.0), 11.0, 450, c.dim);
+                let mut line = r;
+                if sheet {
+                    let leaf = line.cut_left(36.).center(26., 30.);
+                    ui.p.fill(leaf.offset(0., 1.), 6., Color::BLACK.alpha(0.11));
+                    ui.p.fill(leaf, 6., Color::WHITE);
+                    let top = rect(leaf.x, leaf.y, leaf.w, 12.);
+                    let ink = smooth_core::color::rgb(if day.weekday() >= 5 { 0xc63159 } else { 0x375cc5 });
+                    ui.p.fill(top, 5., ink);
+                    ui.p.fill(rect(top.x, top.y + 6., top.w, 6.), 0., ink);
+                    ui.center(&format!("{}月", day.m), top, 9., 650, Color::WHITE);
+                    ui.center(&day.d.to_string(), rect(leaf.x, leaf.y + 11., leaf.w, 18.5), 13., 700, smooth_core::color::rgb(0x152340));
+                    line.cut_right(4.);
+                }
+                ui.center(&clock, rect(line.x, line.cy() - 16.5, line.w, 18.0), 13.0, 650, c.text);
+                ui.center(if sheet { smooth_core::i18n::weekday(day.weekday()) } else { &date }, rect(line.x, line.cy() + 0.5, line.w, 16.0), 11.0, 450, c.dim);
                 let s = ui.spot(r, "日历与日程", 11.0, Act::Toggle(What::Calendar));
                 s.detail = smooth_core::i18n::long_date(day);
                 s.alt = Control::Date.menu();
@@ -788,7 +860,9 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             if ui.styled() && (on || alert) {
                 let plate = r.inset(1., 4.);
                 ui.slab(plate, 12., c.card);
-                ui.p.fill(plate, 12., if alert { c.warn.alpha(0.23) } else { c.accent.alpha(0.11) });
+                let accent = if alert { c.warn } else { c.accent };
+                ui.p.fill_gradient(plate, 12., &[(0., accent.alpha(0.02)), (1., accent.alpha(if alert { 0.37 } else { 0.22 }))], false);
+                ui.p.stroke(plate, 12., 1. / ui.p.scale, accent.alpha(0.29));
             }
             let open = if t.windows.is_empty() { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows")) };
             let s = ui.spot(r, &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));

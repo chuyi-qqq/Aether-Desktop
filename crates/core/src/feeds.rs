@@ -49,16 +49,25 @@ pub fn sky(code: i64) -> Sky {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hour {
+    pub hour: u8,
+    pub temp: f32,
+    pub sky: Sky,
+    pub rain: f32,
+    pub day: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Weather {
+    pub today: Date,
     pub temp: f32,
     pub feels: f32,
     pub wind: f32,
     pub humidity: f32,
     pub sky: Sky,
     pub day: bool,
-    /// Local hour, temperature, sky, chance of rain.
-    pub hours: Vec<(u8, f32, Sky, f32)>,
+    pub hours: Vec<Hour>,
     /// Date, low, high, sky.
     pub days: Vec<(Date, f32, f32, Sky)>,
 }
@@ -75,17 +84,46 @@ pub fn weather(json: &str) -> Option<Weather> {
         .enumerate()
         .filter(|(_, t)| t.as_str().is_some_and(|t| t >= now.get(..13).unwrap_or(now)))
         .take(24)
-        .filter_map(|(i, t)| Some((t.as_str()?.get(11..13)?.parse().ok()?, f(&h["temperature_2m"][i]), sky(h["weather_code"][i].as_i64()?), f(&h["precipitation_probability"][i]))))
+        .filter_map(|(i, t)| {
+            let hour = t.as_str()?.get(11..13)?.parse().ok()?;
+            let temp = h["temperature_2m"][i].as_f64()? as f32;
+            if hour > 23 || !temp.is_finite() {
+                return None;
+            }
+            Some(Hour {
+                hour,
+                temp,
+                sky: sky(h["weather_code"][i].as_i64()?),
+                rain: f(&h["precipitation_probability"][i]).clamp(0., 100.),
+                day: match h["is_day"][i].as_i64() {
+                    Some(0) => false,
+                    Some(1) => true,
+                    _ => (6..21).contains(&hour),
+                },
+            })
+        })
         .collect();
     let d = &v["daily"];
     let days = d["time"]
         .as_array()?
         .iter()
         .enumerate()
-        .filter_map(|(i, t)| Some((Date::parse(t.as_str()?)?, f(&d["temperature_2m_min"][i]), f(&d["temperature_2m_max"][i]), sky(d["weather_code"][i].as_i64()?))))
+        .filter_map(|(i, t)| {
+            let lo = d["temperature_2m_min"][i].as_f64()? as f32;
+            let hi = d["temperature_2m_max"][i].as_f64()? as f32;
+            if !lo.is_finite() || !hi.is_finite() || lo > hi {
+                return None;
+            }
+            Some((Date::parse(t.as_str()?)?, lo, hi, sky(d["weather_code"][i].as_i64()?)))
+        })
         .collect();
+    let temp = c["temperature_2m"].as_f64()? as f32;
+    if !temp.is_finite() {
+        return None;
+    }
     Some(Weather {
-        temp: f(&c["temperature_2m"]),
+        today: Date::parse(now)?,
+        temp,
         feels: f(&c["apparent_temperature"]),
         wind: f(&c["wind_speed_10m"]),
         humidity: f(&c["relative_humidity_2m"]),
@@ -155,8 +193,30 @@ mod tests {
           "daily":{"time":["2026-12-24"],"temperature_2m_min":[1],"temperature_2m_max":[7],"weather_code":[95]}}"#,
         )
         .unwrap();
-        assert_eq!((w.sky, w.hours.len(), w.hours[0].0, w.days[0].3), (Sky::Rain, 2, 11, Sky::Storm));
+        assert_eq!((w.sky, w.hours.len(), w.hours[0].hour, w.days[0].3), (Sky::Rain, 2, 11, Sky::Storm));
         assert!(weather("{}").is_none());
+    }
+    #[test]
+    fn hourly_light_follows_the_location_and_keeps_indices_after_missing_values() {
+        let w = weather(
+            r#"{"current":{"time":"2027-01-01T16:05","temperature_2m":1,"weather_code":1},
+        "hourly":{"time":["2027-01-01T16:00","2027-01-01T17:00","2027-01-01T18:00","2027-01-01T19:00"],
+        "temperature_2m":[1,null,-3,-2],"weather_code":[0,1,3,2],"is_day":[0,1,0,null],"precipitation_probability":[-2,40,140,20]},
+        "daily":{"time":["2027-01-01","2027-01-02"],"temperature_2m_min":[null,3],"temperature_2m_max":[6,2],"weather_code":[0,1]}}"#,
+        )
+        .unwrap();
+        assert_eq!(w.hours.len(), 3);
+        assert!(!w.hours[0].day && !w.hours[1].day && w.hours[2].day);
+        assert_eq!((w.hours[1].hour, w.hours[1].temp, w.hours[1].rain), (18, -3., 100.));
+        assert!(w.days.is_empty());
+    }
+    #[test]
+    fn forecast_date_does_not_advance_if_todays_range_is_missing() {
+        let json = r#"{"current":{"time":"2027-03-07T23:45","temperature_2m":4,"weather_code":0},"hourly":{"time":[]},
+            "daily":{"time":["2027-03-07","2027-03-08"],"temperature_2m_min":[null,1],"temperature_2m_max":[6,5],"weather_code":[0,1]}}"#;
+        let w = weather(json).unwrap();
+        assert_eq!(w.days[0].0, w.today.add(1));
+        assert!(weather(&json.replace(r#""temperature_2m":4"#, r#""temperature_2m":null"#)).is_none());
     }
     #[test]
     fn reads_contributions() {

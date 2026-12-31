@@ -2849,7 +2849,7 @@ mod tests {
         app.aside();
         assert!(app.screens[0].side.shows(Island::Apps));
         exercise_qq_tray(&mut app);
-        exercise_input_menu(&mut app);
+        exercise_status_controls(&mut app);
         exercise_drag(&mut app);
         exercise_seek(&mut app);
         app.open(What::Focus, None, None);
@@ -2970,7 +2970,7 @@ mod tests {
         Ok(())
     }
 
-    fn exercise_input_menu(app: &mut App) {
+    fn exercise_status_controls(app: &mut App) {
         use crate::{
             indicator::{Action, Snapshot},
             ui::Role,
@@ -2986,6 +2986,16 @@ mod tests {
             app.input(Ev::Release(h, Button::Left, x, y));
             app.settle();
         };
+        let old = app.st.weather.take();
+        app.st.weather = crate::render::demo(false, None, None).weather;
+        for (name, panel) in [(smooth_core::i18n::tr("Weather"), What::Weather), ("日历与日程", What::Calendar), ("控制中心", What::Quick(Quick::Main))] {
+            app.refresh(topic::ALL);
+            click(app, Slot::Bar(Island::Status), name);
+            assert_eq!(app.panel(), Some(&panel));
+            app.close(false);
+            app.settle();
+        }
+        app.st.weather = old;
         app.st.cfg.bar.input_indicator = true;
         app.st.indicator = Snapshot::demo();
         for (current, mode, next) in [(0, "中", 1), (1, "英", 2), (2, "EN", 0)] {

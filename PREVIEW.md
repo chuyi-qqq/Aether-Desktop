@@ -1,6 +1,13 @@
-# Aether Desktop 0.5.0-preview.9 · 预览版使用说明
+# Aether Desktop 0.5.0-preview.10 · 预览版使用说明
 
 本版使用原生 Rust、Direct2D、DirectWrite 和 Windows Composition。保留 Smooth 上游署名与许可，见 [CREDITS.md](CREDITS.md)、[LICENSE](LICENSE) 和 [MODIFICATIONS.md](MODIFICATIONS.md)。参阅[本版更新说明](RELEASE.md)和[验证记录](VALIDATION.md)。
+
+## 查看天气与日历
+
+- 点 Dock 上的天气图标或温度，查看当前天气、体感温度、风速和湿度。没有天气入口时，前往「设置 → 效率工具 → 天气与日历」选择城市。
+- 海岸画面跟随预报地点的昼夜和天气。切换 Windows 深色模式只改变界面的明暗。选择纯色背景或关闭 Windows 透明效果时，头图改为简洁的天气图标。
+- 曲线最多显示 7 个时点，正常每两小时一个，数字下方为不低于 10% 的降水概率。下方最多显示 5 天，用同一刻度比较最低温和最高温。当前温度在今天的区间内时，圆点标出当前位置。没有小时或整日预报时会收起相应区块。窗口较小时可在面板内滚动。
+- 点时间或日期打开日历。中文单栏桌面可用宽度达到 1280 个界面单位时显示月日小卡和星期，窄屏、双栏及经典风格沿用紧凑时间。
 
 ## 选择玻璃风格
 

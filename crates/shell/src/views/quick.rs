@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! Quick settings: what the status island grows into.
 use super::bar::{battery_glyph, net_glyph, percent, volume_glyph};
 use super::finish::Tone;
@@ -412,8 +412,8 @@ fn wide(ui: &mut Ui, r: Rect, glyph: char, title: &str, sub: &str, on: bool, act
     if ui.styled() {
         ui.slab(r, 17., c.card);
         if on {
-            ui.p.fill(r, 17., ink.alpha(if c.dark { 0.15 } else { 0.11 }));
-            ui.p.stroke(r, 17., 1. / ui.p.scale, ink.alpha(0.27));
+            ui.p.fill_gradient(r, 17., &[(0., ink.alpha(if c.dark { 0.22 } else { 0.17 })), (1., ink.alpha(0.035))], true);
+            ui.p.stroke(r, 17., 1. / ui.p.scale, ink.alpha(0.23));
         }
     } else {
         ui.p.fill(r, 17., if on { c.accent.alpha(0.24) } else { c.card });
@@ -423,7 +423,11 @@ fn wide(ui: &mut Ui, r: Rect, glyph: char, title: &str, sub: &str, on: bool, act
     let mut a = r.inset(11.0, 0.0);
     let i = a.cut_left(36.0).center(36.0, 36.0);
     if ui.styled() {
-        ui.p.fill(i, 12., if on { ink } else { c.track });
+        if on {
+            ui.enamel(i, 12., ink);
+        } else {
+            ui.p.fill(i, 12., c.track);
+        }
         let fg = if !on {
             c.dim
         } else if c.dark {
@@ -440,9 +444,10 @@ fn wide(ui: &mut Ui, r: Rect, glyph: char, title: &str, sub: &str, on: bool, act
     if let Some(m) = more {
         let b = a.cut_right(22.0);
         if ui.styled() {
-            ui.p.fill(rect(b.x - 2., b.cy() - 10., 1., 20.), 0.5, c.line);
+            let tab = b.offset(3., 0.).center(23., 29.);
+            ui.p.fill(tab, 11., if on { ink.alpha(0.09) } else { c.well });
         }
-        ui.p.icon(g::RIGHT, b.offset(if ui.styled() { 3. } else { 0. }, 0.), 11.0, c.dim);
+        ui.p.icon(g::RIGHT, b.offset(if ui.styled() { 3. } else { 0. }, 0.), 11.0, if ui.styled() && on { ink } else { c.dim });
         ui.spot(rect(b.x - 6.0, r.y, r.right() - b.x + 6.0, r.h), &format!("{title}: {}", tr("more")), 17.0, m);
     }
     ui.text(title, rect(a.x, a.cy() - 18.0, a.w, 18.0), 13.0, 600, c.text);
@@ -471,7 +476,11 @@ fn small(ui: &mut Ui, r: Rect, glyph: char, label: &str, on: Option<bool>, act: 
     } else {
         c.text
     };
-    ui.p.icon(glyph, rect(r.x, r.y + if r.h < 58. { 2. } else { 9. }, r.w, 24.0), if ui.styled() { 19. } else { 17. }, ink);
+    let tile = rect(r.x, r.y + if r.h < 58. { 2. } else { 9. }, r.w, 24.0);
+    if ui.styled() && r.h >= 58. {
+        ui.p.fill(tile.center(35., 30.), 11., ink.alpha(if lit { 0.17 } else { 0.105 }));
+    }
+    ui.p.icon(glyph, tile, if ui.styled() { 18. } else { 17. }, ink);
     ui.center(label, rect(r.x + 3.0, r.bottom() - if r.h < 58. { 19. } else { 25. }, r.w - 6.0, 16.0), 10.8, 400, if lit { c.on_accent } else { c.dim });
     let s = ui.spot(r, label, 15.0, act);
     match glyph {
@@ -610,6 +619,9 @@ fn controls(ui: &mut Ui, mut a: Rect, scroll: bool) {
 
     if ui.styled() {
         ui.slab(button, 14., c.card);
+        if st.mixer {
+            ui.p.fill(button, 14., c.accent.alpha(0.22));
+        }
     }
     let label = tr("Volume mixer");
     let toggle = ui.icon_button(button, if st.mixer { g::UP } else { g::DOWN }, label, Act::Mixer);
@@ -648,6 +660,11 @@ fn controls(ui: &mut Ui, mut a: Rect, scroll: bool) {
         ui.button(heading.cut_right(width), Some(g::PIN), label, Kind::Normal, Act::Open(What::Quick(Quick::Tray)));
         ui.text(tr("In the background"), heading, 12.5, 600, c.dim);
         let fit = ((a.h - 8.) / 42.).floor().max(0.) as usize;
+        if ui.styled() && fit > 0 {
+            let visible = icons.len().div_ceil(TRAY_COLS).min(fit);
+            let shelf = rect(a.x, a.y + 1., a.w, visible as f32 * 42. - 2.);
+            ui.p.fill(shelf, 15., c.well);
+        }
         for row in icons.chunks(TRAY_COLS).take(fit) {
             for (i, r) in row.iter().zip(a.cut_top(42.0).columns(TRAY_COLS, 0.0)) {
                 tray_icon(ui, *i, r.center(38.0, 38.0), 23.0, false);

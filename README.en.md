@@ -10,18 +10,28 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.9/Aether-Desktop-v0.5.0-preview.9-Windows-x64.zip"><strong>Download for Windows ↓</strong></a>　·
-  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/tag/v0.5.0-preview.9">v0.5.0-preview.9 pre-release</a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.10/Aether-Desktop-v0.5.0-preview.10-Windows-x64.zip"><strong>Download for Windows ↓</strong></a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/tag/v0.5.0-preview.10">v0.5.0-preview.10 pre-release</a>　·
   <a href="#quick-start">Quick start</a>　·
   <a href="#upgrading-from-an-earlier-version">Upgrading</a>　·
   <a href="https://github.com/chuyi-qqq/Aether-Desktop/issues">Report an issue</a>
 </p>
 
-**v0.5.0-preview.9 pre-release**　Search Settings for **Pine** to try a new glass style. Click the clock for the landscape calendar, the track title for the vinyl player or the target icon for a focus session.
+**v0.5.0-preview.10 · Lighthouse weather and a refreshed Dock**　Click the temperature for the forecast or the clock for the calendar. The Dock now marks the latest reading on each performance graph and gives clipboard history, focus and to-dos distinct icons.
 
-![Preview Dock with two lyric lines and a WeType input indicator](docs/images/dock-059.png)
+![Pine Dock with CPU, memory and GPU readings, pinned apps and three tools](docs/images/dock-0510-en.png)
 
 [Release notes](RELEASE.md)　·　[Tests and limitations in Chinese](VALIDATION.md)
+
+## Lighthouse weather
+
+Choose a city in the weather and calendar settings, then click the weather icon or temperature on the Dock. The sky above the lighthouse follows daylight and weather in the selected city. A solid background or disabled Windows transparency replaces the scene with a weather icon.
+
+<img src="docs/images/weather-0510-en.png" width="48%" alt="Daytime forecast with a coastal lighthouse and a temperature graph"> <img src="docs/images/weather-snow-0510-en.png" width="48%" alt="Snow over the coast with five days of temperature ranges">
+
+The chart normally plots a reading every two hours. Percentages below the chart show the chance of precipitation when it reaches 10% or more. Five days of highs and lows share one scale. Scroll within the panel on smaller screens.
+
+In the Chinese single-bar layout, wide screens also show a date card and weekday. Click either the time or date to open the calendar.
 
 ## Pine and the vinyl player
 
@@ -35,12 +45,13 @@ Click the track title or cover to open the player. The app icon takes the place 
 
 Pin your favorite apps, switch windows, and keep playback controls and performance graphs within reach. When a game takes focus, game protection hides Aether, silences its alerts and hands keyboard shortcuts back to Windows.
 
-<img src="docs/images/calendar-059-en.png" width="43%" alt="Pine calendar and agenda in light mode"> <img src="docs/images/quick-058-en.png" width="44%" alt="Sunset Quick Settings in dark mode">
+<img src="docs/images/calendar-059-en.png" width="43%" alt="Pine calendar and agenda in light mode"> <img src="docs/images/quick-0510-en.png" width="44%" alt="Dark Quick Settings with device controls and volume and brightness sliders">
 
-*The Dock, calendar, player, style previews and focus timer show preview.9. Other images show earlier versions. All use demo data. Some controls are in Chinese.*
+*The Dock, forecast and Quick Settings show preview.10. Other images show earlier versions. All use demo data. Some controls are in Chinese.*
 
 | Panel | What you can do |
 | --- | --- |
+| **Weather icon or temperature** | Check how it feels outside, wind speed, humidity, precipitation chances and five days of highs and lows. |
 | **Time and date** | Click the month heading to switch between month and week views. Pick a day to view or add an event. |
 | **Media title and artwork** | Open playback controls. Seeking, track changes and source selection depend on the player. The play button on the Dock pauses or resumes immediately. |
 | **Tools Dock** | Open clipboard history, focus timers and to-dos separately. Toggle the group under Settings → Desktop → Bar and tray → 工具 Dock. New configurations show it by default. Upgrades preserve saved layouts. |
@@ -82,8 +93,8 @@ Open **Desktop → Layout** (桌面美化 → 布局) to choose a preset, alignm
 
 ## Quick start
 
-1. Download the [Windows x64 ZIP](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.9/Aether-Desktop-v0.5.0-preview.9-Windows-x64.zip) and extract it to a writable folder. If you already use Aether, read the [upgrade instructions](#upgrading-from-an-earlier-version) first.
-2. Quit any other copy of Aether. Open PowerShell in the `v0.5.0-preview.9\体验版` folder and try it alongside the Windows taskbar. This mode leaves system shortcuts alone.
+1. Download the [Windows x64 ZIP](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.10/Aether-Desktop-v0.5.0-preview.10-Windows-x64.zip) and extract it to a writable folder. If you already use Aether, read the [upgrade instructions](#upgrading-from-an-earlier-version) first.
+2. Quit any other copy of Aether. Open PowerShell in the `v0.5.0-preview.10\体验版` folder and try it alongside the Windows taskbar. This mode leaves system shortcuts alone.
 
    ```powershell
    .\Aether.exe --try
@@ -94,13 +105,13 @@ Open **Desktop → Layout** (桌面美化 → 布局) to choose a preset, alignm
 ### Upgrading from an earlier version
 
 > [!IMPORTANT]
-> **Before moving or deleting an older copy**, release any folder, drive or This PC associations it owns. Turn them off in that version's settings, or run `.\Aether.exe --restore-folders` from its original directory. Quit the old copy, back up `AetherData`, and place a copy of that folder next to the new executable. Version 0.5.0-preview.9 leaves associations owned by other paths untouched.
+> **Before moving or deleting an older copy**, release any folder, drive or This PC associations it owns. Turn them off in that version's settings, or run `.\Aether.exe --restore-folders` from its original directory. Quit the old copy, back up `AetherData`, and place a copy of that folder next to the new executable. Version 0.5.0-preview.10 leaves associations owned by other paths untouched.
 
 An enabled startup entry follows a normal upgrade when the old and new version folders share a parent and each contains `体验版\Aether.exe`. Keep this directory structure when extracting. For a flat installation, turn off startup in the old copy first, then enable it in the new one. Aether respects Windows startup restrictions.
 
 ### File and task managers
 
-- **[Arke](https://github.com/Koimsurai/Arke)** — Aether 0.5.0-preview.9 offers a launch preference and a read-only status check. Windows or Arke handles folders and <kbd>Win</kbd> + <kbd>E</kbd>. Turning off “Prefer Arke” in Aether leaves Arke's own system registrations in place.
+- **[Arke](https://github.com/Koimsurai/Arke)** — Aether 0.5.0-preview.10 offers a launch preference and a read-only status check. Windows or Arke handles folders and <kbd>Win</kbd> + <kbd>E</kbd>. Turning off “Prefer Arke” in Aether leaves Arke's own system registrations in place.
 - **[Argus](https://github.com/Ray-lea/Argus)** — Open the task manager or its Performance page from the Dock. Handling <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Esc</kbd> is a separate option.
 
 Both tools are optional and update independently. If Aether cannot find an installed copy or start its process, it asks Windows to open the corresponding tool. Windows may still route that request to another registered app.

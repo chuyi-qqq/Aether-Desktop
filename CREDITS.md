@@ -1,6 +1,12 @@
 # Aether Desktop · 来源与致谢
 
-Aether Desktop 0.5.0-preview.9 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
+Aether Desktop 0.5.0-preview.10 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
+
+## preview.10 的设计与数据参考
+
+感谢 [Breezy Weather](https://github.com/breezy-weather/breezy-weather) 在天气图表和图标上的探索、[exelban / Stats](https://github.com/exelban/stats) 的状态栏性能展示，以及 [Alexays / Waybar](https://github.com/Alexays/Waybar/wiki/Styling) 的分区样式设计。仅参考设计，未引入这些项目的代码、资源或运行时。天气图标、海岸和工具图形均由本项目独立绘制。
+
+天气数据继续由 [Open-Meteo](https://open-meteo.com/) 提供，小时日夜标记见[预报接口文档](https://open-meteo.com/en/docs)。
 
 ## preview.9 的视觉设计参考
 

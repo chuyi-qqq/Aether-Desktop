@@ -43,6 +43,20 @@ impl Ui<'_, '_> {
         }
     }
 
+    pub(in crate::views) fn enamel(&self, r: Rect, radius: f32, ink: Color) {
+        if !self.p.sees(r) {
+            return;
+        }
+        if !self.translucent() {
+            self.p.fill(r, radius, ink);
+            return;
+        }
+        let light = ink.mix(Color::WHITE, if self.c.dark { 0.14 } else { 0.25 });
+        self.p.fill(r.offset(0., 1.5), radius, ink.alpha(0.17));
+        self.p.fill_gradient(r, radius, &[(0., light), (0.76, ink), (1., ink.mix(Color::BLACK, 0.10))], false);
+        self.p.rim(r, radius, 1. / self.p.scale, Color::WHITE.alpha(0.48));
+    }
+
     pub fn accent_tile(&self, r: Rect, radius: f32) {
         let c = self.c;
         if !self.styled() || !self.translucent() || !self.p.sees(r) {
@@ -68,11 +82,14 @@ pub(super) fn glow(ui: &Ui, w: &What) {
         Finish::Pine => (0x48cca6, 0xbad958),
         _ => (0x53dded, 0x927dff),
     };
-    let strength = if dock { 0.20 } else { 0.155 };
+    let strength = if dock { 0.24 } else { 0.155 };
     let stops = [(0., rgb(left).alpha(strength)), (0.55, Color::WHITE.alpha(if ui.c.dark { 0.012 } else { 0.105 })), (1., rgb(right).alpha(strength))];
     ui.p.fill_gradient(r, q, &stops, true);
     let alpha = if ui.c.dark { 0.062 } else { 0.27 };
     ui.p.fill_gradient(r, q, &[(0., Color::WHITE.alpha(alpha)), (if dock { 0.73 } else { 0.43 }, Color::WHITE.alpha(0.))], false);
+    if dock {
+        ui.p.rim(r.inset(0.75, 0.75), q - 0.75, 1. / ui.p.scale, Color::WHITE.alpha(if ui.c.dark { 0.23 } else { 0.54 }));
+    }
 }
 
 /// A 340 by 104 DIP header. The left and upper bands stay clear for the date and navigation.

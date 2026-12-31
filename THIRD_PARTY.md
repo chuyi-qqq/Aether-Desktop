@@ -1,4 +1,4 @@
-# Rust 依赖与许可 · Aether Desktop 0.5.0-preview.9
+# Rust 依赖与许可 · Aether Desktop 0.5.0-preview.10
 
 按 Cargo.lock 和 Windows x64 GNU 目标列出 34 个外部包版本，包含构建依赖。多重许可中使用 MIT，另保留 Unicode 数据许可及适用的版权声明。
 
