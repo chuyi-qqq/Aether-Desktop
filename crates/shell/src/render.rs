@@ -151,6 +151,30 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "player" => What::Player,
         "workspace" => What::Island(Island::Workspace),
         "focus" => What::Focus,
+        "focus-task" | "focus-paused" | "focus-end" | "todos-active" => {
+            st.todos[0].id = Some("sample".into());
+            let left = Duration::from_secs(1112);
+            let timer = Timer { total: 1500, ends: Instant::now() + left, paused: (name == "focus-paused").then_some(left), focus: true, todo_id: st.todos[0].id.clone() };
+            if name == "focus-end" {
+                st.finished_focus = Some(timer);
+            } else {
+                st.timer = Some(timer);
+            }
+            if name == "todos-active" {
+                What::Todos
+            } else {
+                What::Focus
+            }
+        }
+        "todos-undo" => {
+            st.deleted_todo = Some((1, st.todos.remove(1)));
+            What::Todos
+        }
+        "todos-pending" => {
+            st.todos.swap(0, 2);
+            st.pending_only = true;
+            What::Todos
+        }
         "todos" => What::Todos,
         "notes" => {
             st.tab = Tab::Notes;
@@ -273,7 +297,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "toast" => st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: soon }),
                     "code" => {}
                     "volume" => st.volume_until = Some(soon),
-                    "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
+                    "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true, todo_id: None }),
                     _ => {}
                 }
                 if mode != "code" {
@@ -347,7 +371,9 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
         let number = value.parse::<f32>().ok();
         match (name, number) {
             ("pill-volume", Some(v)) => st.sound.volume = v,
-            ("pill-timer", Some(v)) => st.timer = Some(Timer { total: 600, ends: Instant::now(), paused: None, focus: false }).map(|t| Timer { ends: t.ends + Duration::from_secs_f32(v), ..t }),
+            ("pill-timer", Some(v)) => {
+                st.timer = Some(Timer { total: 600, ends: Instant::now(), paused: None, focus: false, todo_id: None }).map(|t| Timer { ends: t.ends + Duration::from_secs_f32(v), ..t })
+            }
             ("switcher", Some(v)) => {
                 st.selected = v as usize;
                 st.switch.truncate(6);
@@ -718,7 +744,7 @@ pub(crate) fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> Sta
         st.stash.push(k, utc - t, None);
     }
     st.stash.items[1].pinned = true;
-    st.todos = [("Send the invoice", false), ("Water the plants", false), ("Book train tickets", true)].iter().map(|t| Todo { text: t.0.into(), done: t.1, day }).collect();
+    st.todos = [("Send the invoice", false), ("Water the plants", false), ("Book train tickets", true)].iter().map(|t| Todo { id: None, text: t.0.into(), done: t.1, day }).collect();
     let ev = |t: &str, place: &str, d: i64, m: i64, len: i64| Event { title: t.into(), place: place.into(), start: day.add(d).at(m), end: day.add(d).at(m + len), all_day: false };
     st.events = vec![ev("Design review", "Small room", 0, 990, 45), ev("Dinner with Ola", "", 0, 1140, 90), ev("Dentist", "", 2, 600, 30), ev("Release day", "", 4, 540, 60)];
     st.own = vec![OwnEvent { title: "Call the bank".into(), start: day.at(17 * 60 + 30) }];
@@ -761,7 +787,31 @@ mod control_tests {
         let mut count = 0;
         for (w, h) in [(1366., 768.), (1280., 720.), (1093., 614.), (1024., 576.), (911., 512.), (960., 540.), (853., 480.), (768., 432.), (640., 360.)] {
             let ctx = Ctx { tools: true, apps: 4, monitor: 1, w, h };
-            for name in ["start", "search", "month", "week", "player", "focus", "todos", "home", "wifi", "sound", "bluetooth", "quick", "mixer", "tray", "power", "clips", "settings"] {
+            for name in [
+                "start",
+                "search",
+                "month",
+                "week",
+                "player",
+                "focus",
+                "focus-task",
+                "focus-paused",
+                "focus-end",
+                "todos",
+                "todos-active",
+                "todos-pending",
+                "todos-undo",
+                "home",
+                "wifi",
+                "sound",
+                "bluetooth",
+                "quick",
+                "mixer",
+                "tray",
+                "power",
+                "clips",
+                "settings",
+            ] {
                 let mut st = demo(true, None, None);
                 st.cfg.bar = Default::default();
                 st.cfg.home = Default::default();
@@ -810,11 +860,21 @@ mod control_tests {
                             assert!(spots.iter().any(|s| matches!(s.act, Act::Media(os::media::Cmd::Toggle))));
                             assert!(!spots.iter().any(|s| matches!(s.act, Act::Day(_) | Act::Tab(_) | Act::Timer(_) | Act::TimerPause)));
                         }
-                        "todos" => {
+                        "todos" | "todos-active" | "todos-pending" | "todos-undo" => {
+                            assert_eq!(spots.iter().any(|s| matches!(s.act, Act::TodoUndo)), name == "todos-undo");
+                            assert!(spots.iter().any(|s| matches!(s.act, Act::PendingOnly(true))));
                             assert!(spots.iter().any(|s| matches!(s.act, Act::Field(Field::Todo))));
                             assert!(ui.out.body.is_some());
                         }
+                        "focus-task" | "focus-paused" | "focus-end" => {
+                            assert!(spots.iter().any(|s| matches!(s.act, Act::TodoFinish(_))));
+                            assert_eq!(spots.iter().any(|s| matches!(s.act, Act::TimerPause)), name != "focus-end");
+                            assert_eq!(spots.iter().any(|s| matches!(s.act, Act::TimerExtend)), name != "focus-end");
+                            assert_eq!(spots.iter().any(|s| matches!(s.act, Act::Timer(300))), name == "focus-end");
+                            assert_eq!(spots.iter().any(|s| matches!(s.act, Act::TodoFocus(0))), name == "focus-end");
+                        }
                         "focus" => {
+                            assert!(spots.iter().any(|s| matches!(s.act, Act::Open(What::Todos))));
                             assert!(spots.iter().any(|s| matches!(s.act, Act::Focus | Act::TimerPause)));
                             assert!(!spots.iter().any(|s| matches!(s.act, Act::Tab(_) | Act::Day(_))));
                         }
@@ -832,6 +892,27 @@ mod control_tests {
                             views::body(&mut body, &v);
                             for spot in &body.out.spots {
                                 check(spot.r, a.w, total);
+                            }
+                            if name.starts_with("todos") {
+                                let hits = &body.out.spots;
+                                let targets: Vec<_> = hits
+                                    .iter()
+                                    .filter_map(|s| match s.act {
+                                        Act::TodoFocus(i) => Some(i),
+                                        _ => None,
+                                    })
+                                    .collect();
+                                let expected: &[usize] = match name {
+                                    "todos-active" => &[],
+                                    "todos-pending" => &[1, 2],
+                                    "todos-undo" => &[0],
+                                    _ => &[0, 1],
+                                };
+                                assert_eq!(targets, expected);
+                                assert_eq!(hits.iter().any(|s| matches!(s.act, Act::Open(What::Focus))), name == "todos-active");
+                                for target in hits {
+                                    assert_eq!(hits.iter().filter(|s| s.r.contains(target.r.cx(), target.r.cy())).count(), 1);
+                                }
                             }
                             if matches!(name, "month" | "week") {
                                 assert_eq!(body.out.spots.iter().filter(|s| matches!(s.act, Act::EventDelete(_))).count(), 9);
@@ -990,6 +1071,12 @@ mod control_tests {
                     "week",
                     "player",
                     "focus",
+                    "focus-task",
+                    "focus-paused",
+                    "focus-end",
+                    "todos-active",
+                    "todos-pending",
+                    "todos-undo",
                     "todos",
                     "notes",
                     "switcher",
@@ -1012,7 +1099,7 @@ mod control_tests {
                         cases[idx].clone()
                     } else {
                         let name = states[idx - cases.len()];
-                        if name.starts_with("pill-") || name == "month" || name == "notes" || name == "search" {
+                        if name.starts_with("pill-") || name.starts_with("focus") || name.starts_with("todos") || name == "month" || name == "notes" || name == "search" {
                             st = demo(dark, None, None);
                             st.cfg.home.notifications = true;
                         }

@@ -1,6 +1,12 @@
-# Aether Desktop 0.5.0-preview.5 修改说明
+# Aether Desktop 0.5.0-preview.6 修改说明
 
 Aether Desktop contributors 于 2026-12-27 至 2026-12-31 修改 [fursonek / Smooth 0.6.0](https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f)。保留上游许可和原作者信息，详见[来源与致谢](CREDITS.md)。
+
+## 0.5.0-preview.6 · 2026-12-31，待办与专注
+
+- 在工具 Dock 的待办面板增加未完成筛选。主页和待办清单支持最近一次删除的限时撤销，复用现有单次调度。
+- 专注面板支持从待办开始、暂停加时、结束后继续或休息。每轮生成独立的本地标识。存储、界面、命令、右键、Dock 提示、Windows 集成和渲染检查同步更新。
+- 更新 15 份翻译表及英文默认文字。计时、任务关联与旧版 JSON 兼容。未增加依赖、联网功能或独立后台进程。
 
 ## 0.5.0-preview.5 · 2026-12-31，交互与资源调度
 

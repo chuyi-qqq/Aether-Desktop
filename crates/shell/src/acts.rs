@@ -270,10 +270,48 @@ impl App {
                 }
                 let _ = self.to.media.send(c);
             }
-            Act::Timer(s) => self.timer(s, false),
-            Act::Focus => self.timer(self.st.cfg.home.focus_minutes * 60, true),
+            Act::Timer(s) => self.timer(s, false, None),
+            Act::Focus => self.timer(self.st.cfg.home.focus_minutes * 60, true, None),
+            Act::TodoFocus(i) => {
+                if self.st.timer.is_none() {
+                    if self.st.todos.get(i).is_none_or(|t| t.done) {
+                        return;
+                    }
+                    let Ok(id) = windows::core::GUID::new() else {
+                        self.say(tr("Focus"), tr("Stopped by an error"));
+                        return;
+                    };
+                    let id = format!("{id:?}");
+                    self.st.todos[i].id = Some(id.clone());
+                    self.todos_changed();
+                    self.timer(self.st.cfg.home.focus_minutes * 60, true, Some(id));
+                }
+                if self.panel() != Some(&What::Focus) {
+                    self.open(What::Focus, Some(at.monitor), None);
+                }
+            }
+            Act::TodoFinish(id) => {
+                if let Some(i) = self.st.focus_index().filter(|&i| self.st.todos[i].id.as_ref() == Some(&id)) {
+                    self.st.todos[i].done = true;
+                    self.st.timer = None;
+                    if let Some(t) = &mut self.st.finished_focus {
+                        t.todo_id = None;
+                    }
+                    self.todos_changed();
+                    self.timer_changed();
+                }
+            }
+            Act::PendingOnly(pending) => {
+                self.st.pending_only = pending;
+                self.dirty |= topic::VIEW | topic::LISTS;
+            }
+            Act::TimerExtend => {
+                if self.st.timer.as_mut().is_some_and(Timer::extend_five) {
+                    self.timer_changed();
+                }
+            }
             Act::TimerPause => {
-                if let Some(t) = &mut self.st.timer {
+                if let Some(t) = self.st.timer.as_mut().filter(|t| !t.left().is_zero()) {
                     match t.paused.take() {
                         Some(left) => t.ends = Instant::now() + left,
                         None => t.paused = Some(t.left()),
@@ -282,6 +320,7 @@ impl App {
                 self.timer_changed();
             }
             Act::TimerStop => {
+                self.st.finished_focus = None;
                 self.st.timer = None;
                 self.timer_changed();
             }
@@ -310,15 +349,31 @@ impl App {
                 let gone = self.st.stash.clear();
                 self.forget_pictures(gone);
             }
-            Act::TodoDone(i) => {
-                if let Some(t) = self.st.todos.get_mut(i) {
-                    t.done ^= true;
+            Act::TodoUndo => {
+                if let Some((index, todo)) = self.st.deleted_todo.take() {
+                    self.cancel(Tick::ForgetTodo);
+                    if todo.done {
+                        self.st.pending_only = false;
+                    }
+                    self.st.todos.insert(index.min(self.st.todos.len()), todo);
+                    self.todos_changed();
                 }
-                self.todos_changed();
             }
-            Act::TodoDelete(i) => {
-                if i < self.st.todos.len() {
-                    self.st.todos.remove(i);
+            Act::TodoDone(i) | Act::TodoDelete(i) => {
+                if i >= self.st.todos.len() {
+                    return;
+                }
+                if self.st.focus_index() == Some(i) {
+                    if let Some(t) = self.st.timer.as_mut().or(self.st.finished_focus.as_mut()) {
+                        t.todo_id = None;
+                    }
+                    self.timer_changed();
+                }
+                if matches!(a, Act::TodoDelete(_)) {
+                    self.st.deleted_todo = Some((i, self.st.todos.remove(i)));
+                    self.later(Tick::ForgetTodo, 12_000);
+                } else {
+                    self.st.todos[i].done ^= true;
                 }
                 self.todos_changed();
             }
@@ -613,8 +668,13 @@ impl App {
             apps::launch(&id, admin);
         });
     }
-    fn timer(&mut self, secs: i64, focus: bool) {
-        self.st.timer = Some(Timer { total: secs, ends: Instant::now() + Duration::from_secs(secs.max(1) as u64), paused: None, focus });
+    fn timer(&mut self, secs: i64, focus: bool, todo_id: Option<String>) {
+        if self.st.timer.is_some() {
+            self.open(What::Focus, None, None);
+            return;
+        }
+        self.st.finished_focus = None;
+        self.st.timer = Some(Timer { total: secs, ends: Instant::now() + Duration::from_secs(secs.max(1) as u64), paused: None, focus, todo_id });
         self.timer_changed();
         if self.panel() == Some(&What::Start) {
             self.close(true);
@@ -681,7 +741,7 @@ impl App {
                 if text.is_empty() {
                     return;
                 }
-                self.st.todos.push(Todo { text, done: false, day: self.st.today() });
+                self.st.todos.push(Todo { id: None, text, done: false, day: self.st.today() });
                 self.todos_changed();
                 self.reveal = true;
                 clear(self);
@@ -696,9 +756,11 @@ impl App {
             }
             Field::Timer => {
                 if let Some(s) = quickadd::duration(&text) {
-                    clear(self);
-                    self.set_field(None);
-                    self.timer(s, false);
+                    if self.st.timer.is_none() {
+                        clear(self);
+                        self.set_field(None);
+                    }
+                    self.timer(s, false, None);
                 }
             }
             Field::WifiPassword => {

@@ -71,6 +71,8 @@ pub struct KeptTimer {
     pub fraction_ms: u16,
     pub paused: bool,
     pub focus: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub todo_id: Option<String>,
 }
 impl KeptTimer {
     /// Milliseconds left now, if it still runs.
@@ -90,6 +92,8 @@ impl KeptTimer {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Todo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     pub text: String,
     pub done: bool,
     pub day: Date,
@@ -128,8 +132,20 @@ impl ScreenTime {
 mod tests {
     use super::*;
     #[test]
+    fn legacy_todos_and_timers_need_no_rewrite() {
+        let old = r#"{"text":"same","done":false,"day":{"y":2026,"m":12,"d":31}}"#;
+        let todo: Todo = serde_json::from_str(old).unwrap();
+        assert_eq!(todo.id, None);
+        assert_eq!(serde_json::to_string(&todo).unwrap(), old);
+        let mut timer: KeptTimer = serde_json::from_str(r#"{"focus":true,"paused":true,"total":30,"left":9000}"#).unwrap();
+        assert_eq!(timer.todo_id, None);
+        timer.todo_id = Some("unique".into());
+        let encoded = serde_json::to_string(&timer).unwrap();
+        assert_eq!(serde_json::from_str::<KeptTimer>(&encoded).unwrap(), timer);
+    }
+    #[test]
     fn a_timer_goes_on() {
-        let t = KeptTimer { total: 600, left: 90_000, at: 1000, fraction_ms: 0, paused: false, focus: true };
+        let t = KeptTimer { total: 600, left: 90_000, at: 1000, fraction_ms: 0, paused: false, focus: true, todo_id: None };
         assert_eq!((t.now(1002), t.now(990), t.now(1090)), (Some(88_000), Some(90_000), None));
         assert_eq!(KeptTimer { paused: true, ..t }.now(5000), Some(90_000));
         assert_eq!(KeptTimer::default().now(0), None);

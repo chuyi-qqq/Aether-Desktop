@@ -1,6 +1,6 @@
 # Aether Desktop · 来源与致谢
 
-Aether Desktop 0.5.0-preview.5 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
+Aether Desktop 0.5.0-preview.6 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
 
 ## 实际沿用的源码
 
@@ -81,3 +81,7 @@ Aether Desktop 0.5.0-preview.5 是 Windows 11 桌面项目 [Smooth](https://gith
 ## 0.5.0-preview.5 · 窗口与托盘协议
 
 对照 [Microsoft 的 Shell_NotifyIcon 文档](https://learn.microsoft.com/windows/win32/api/shellapi/nf-shellapi-shell_notifyiconw) 检查注册和回调版本，并查阅 [egui / eframe 的 Windows 事件循环](https://github.com/emilk/egui/blob/main/crates/eframe/src/native/run.rs) 对重绘和定时器的处理。感谢相关作者与贡献者。实现沿用项目原有的 Rust 和 Windows 原生组件，没有引入外部代码或新增依赖。
+
+## 0.5.0-preview.6 · 待办专注
+
+感谢 [Super Productivity 社区](https://github.com/super-productivity/super-productivity) 的[专注计时入口讨论](https://github.com/super-productivity/super-productivity/issues/5737)，以及 [Splode 与 Pomotroid 贡献者](https://github.com/Splode/pomotroid) 的番茄钟设计。参考了从任务直接开始计时、暂停时保留关联和分段休息的交互思路。实现沿用 Aether 的 Rust 状态、原生绘制和存储模块，没有引入这两个项目的代码、资源或依赖。

@@ -116,7 +116,7 @@ pub fn draw(ui: &mut Ui) {
         a.cut_top(10.0);
         let mut list = a;
         if on == Tab::Todo {
-            ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
+            todo_entry(ui, list.cut_bottom(36.));
             list.cut_bottom(6.0);
         }
         let rows = rows(st, on);
@@ -274,32 +274,140 @@ pub(super) fn transport_keys(
 }
 
 pub fn focus(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
     let mut head = a.cut_top(32.);
-    ui.icon_button(head.cut_right(32.), g::SETTINGS, "专注时长设置", Act::Open(What::Settings(Page::Home)));
-    ui.text("专注与计时", head, 16., 600, ui.c.text);
     a.cut_top(10.);
-    timer(ui, a);
+    let ended = st.finished_focus.is_some();
+    if ended {
+        ui.icon_button(head.cut_right(32.), g::CLOSE, tr("Dismiss"), Act::TimerStop);
+    } else {
+        ui.icon_button(head.cut_right(32.), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Home)));
+    }
+    let Some(t) = st.timer.as_ref().or(st.finished_focus.as_ref()) else {
+        ui.text(tr("Timer and focus"), head, 16., 600, c.text);
+        let mut start = a.cut_top(56.);
+        let pick = start.cut_right(154.);
+        start.cut_right(10.);
+        let m = st.cfg.home.focus_minutes;
+        ui.button(start, Some(g::FOCUS), &format!("{}  ·  {m} {}", tr("Focus"), tr("min")), Kind::Primary, Act::Focus);
+        ui.button(pick, Some(g::TODO), tr("Pick a task"), Kind::Normal, Act::Open(What::Todos));
+        a.cut_top(16.);
+        for n in [15, 5] {
+            let s = format!("{n} {}", tr("min"));
+            ui.button(a.cut_right(82.), None, &s, Kind::Normal, Act::Timer(n * 60)).label = format!("{} {s}", tr("Timer"));
+            a.cut_right(8.);
+        }
+        ui.field(a, Field::Timer, tr("Timer: 1h 30…"), Some(g::TIMER), 13.);
+        return;
+    };
+
+    let linked = st.focus_index();
+    let paused = t.paused.is_some();
+    let status = if ended {
+        tr("Focus is over")
+    } else if paused {
+        tr("Paused")
+    } else if t.focus {
+        tr("Focus: alerts are quiet")
+    } else {
+        tr("Timer")
+    };
+    ui.text(status, head, 16., 600, c.text);
+    let mut actions = a.cut_bottom(36.);
+    a.cut_bottom(12.);
+    ui.p.fill(a, 16., c.accent.alpha(0.11));
+    let mut info = a.inset(14., 0.);
+    let icon = info.cut_left(46.);
+    let left = t.left().as_secs_f32();
+    if ended {
+        ui.p.circle(icon.cx(), icon.cy(), 21., c.accent);
+        ui.p.icon(g::CHECK, icon, 20., c.on_accent);
+    } else {
+        ui.p.ring(icon.cx(), icon.cy(), 19., 4., left / t.total.max(1) as f32, c.accent, c.track);
+        ui.p.icon(
+            if paused {
+                g::PAUSE
+            } else if t.focus {
+                g::FOCUS
+            } else {
+                g::TIMER
+            },
+            icon,
+            15.,
+            c.accent,
+        );
+    }
+    info.cut_left(12.);
+    let time = if ended { format!("{} {}", t.total / 60, tr("min")) } else { countdown(left.ceil() as i64) };
+    let size = if ended { 22. } else { 28. };
+    let w = (ui.p.measure(&time, size, 600) + 8.).min(164.);
+    ui.text(&time, info.cut_left(w), size, 600, c.text);
+    info.cut_left(8.);
+    if let Some(i) = linked {
+        ui.text(&st.todos[i].text, info, 14., 550, c.text);
+    } else if !ended {
+        ui.right(&smooth_core::i18n::exact(t.total), info, 14., 500, c.dim);
+    }
+    if let Some(id) = t.todo_id.as_ref().filter(|_| linked.is_some()) {
+        ui.button(actions.cut_right(112.), Some(g::CHECK), tr("Mark done"), if ended { Kind::Primary } else { Kind::Normal }, Act::TodoFinish(id.clone()));
+        actions.cut_right(8.);
+    }
+    if ended {
+        let [again, rest] = actions.columns(2, 8.)[..] else { return };
+        ui.button(again, None, tr("Another round"), Kind::Normal, linked.map_or(Act::Focus, Act::TodoFocus));
+        ui.button(rest, None, tr("5 min break"), if linked.is_none() { Kind::Primary } else { Kind::Normal }, Act::Timer(300));
+    } else {
+        ui.button(actions.cut_right(78.), None, tr("End"), Kind::Normal, Act::TimerStop);
+        actions.cut_right(8.);
+        if t.can_extend() {
+            ui.button(actions.cut_right(92.), None, &format!("+5 {}", tr("min")), Kind::Normal, Act::TimerExtend);
+            actions.cut_right(8.);
+        }
+        let (gl, label) = if paused { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
+        ui.button(actions, Some(gl), label, Kind::Primary, Act::TimerPause);
+    }
+}
+
+fn todo_entry(ui: &mut Ui, mut row: Rect) {
+    if ui.st.deleted_todo.is_some() {
+        ui.button(row.cut_right(116.), None, tr("Undo delete"), Kind::Normal, Act::TodoUndo);
+        row.cut_right(8.);
+    }
+    ui.field(row, Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.);
 }
 
 pub fn todos_size(st: &State, ctx: Ctx) -> (f32, f32) {
-    let list = (st.todos.len() as f32 * row_height(Tab::Todo)).clamp(90., 288.);
+    let list = (st.visible_todos() as f32 * row_height(Tab::Todo)).clamp(90., 288.);
     (384., (2. * PAD + 32. + 10. + list + 10. + 36.).min(ctx.h - 24.))
 }
 
 pub fn todos(ui: &mut Ui) {
     let mut a = ui.p.area().inset(PAD, PAD);
     let mut head = a.cut_top(32.);
-    let n = ui.st.todos.iter().filter(|t| !t.done).count();
-    ui.right(&format!("{n} 项未完成"), head.cut_right(136.), 12., 450, ui.c.dim);
+    let st = ui.st;
+    let n = st.todos.iter().filter(|t| !t.done).count();
+    let switch = head.cut_right(222.);
+    ui.p.fill(switch, 11., ui.c.well);
+    let mut tabs = switch.inset(3., 3.);
+    let all = tabs.cut_left(82.);
+    for (rect, pending, title) in [(all, false, tr("All").into()), (tabs, true, format!("{}  {n}", tr("Pending")))] {
+        let on = st.pending_only == pending;
+        if on {
+            ui.p.fill(rect, 9., ui.c.raised);
+        }
+        ui.center(&title, rect, 12.5, if on { 600 } else { 400 }, if on { ui.c.text } else { ui.c.dim });
+        ui.spot(rect, &title, 9., Act::PendingOnly(pending)).role = Role::Toggle(on);
+    }
     ui.text(tr("To do"), head, 16., 600, ui.c.text);
     a.cut_top(10.);
-    ui.field(a.cut_bottom(36.), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.);
+    todo_entry(ui, a.cut_bottom(36.));
     a.cut_bottom(10.);
-    if ui.st.todos.is_empty() {
+    let visible = st.visible_todos();
+    if visible == 0 {
         ui.empty(a, g::TODO, tr("All done"), tr("Write down what you must not forget"));
     } else {
-        ui.out.body = Some((a, ui.st.todos.len() as f32 * row_height(Tab::Todo)));
+        ui.out.body = Some((a, visible as f32 * row_height(Tab::Todo)));
     }
 }
 
@@ -317,7 +425,19 @@ fn timer(ui: &mut Ui, r: Rect) {
         a.cut_right(4.0);
         let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
         ui.icon_button(a.cut_right(34.0), gl, l, Act::TimerPause);
-        ui.text(if t.focus { tr("Focus: alerts are quiet") } else { tr("Timer") }, a, 12.5, 400, c.dim);
+        ui.text(
+            if t.paused.is_some() {
+                tr("Paused")
+            } else if t.focus {
+                tr("Focus")
+            } else {
+                tr("Timer")
+            },
+            a,
+            12.5,
+            400,
+            c.dim,
+        );
         return;
     }
     let focus = a.cut_right(118.0);
@@ -394,8 +514,12 @@ pub fn body(ui: &mut Ui, list: Option<Tab>) {
             ui.button(clear, None, tr("Clear everything"), Kind::Quiet, Act::StashClear);
         }
         Tab::Todo => {
-            for (i, t) in st.todos.iter().enumerate() {
+            let pending = list == Some(Tab::Todo) && st.pending_only;
+            let active = st.timer.as_ref().and_then(|_| st.focus_index());
+            for (i, t) in st.todos.iter().enumerate().filter(|(_, t)| !pending || !t.done) {
                 let mut r = a.cut_top(h);
+                let delete = r.cut_right(32.).center(28., 28.);
+                let target = (!t.done && (st.timer.is_none() || active == Some(i))).then(|| r.cut_right(36.).center(32., 30.));
                 let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
                 let s = ui.spot(hit, &t.text, 10.0, Act::TodoDone(i));
                 s.role = Role::Toggle(t.done);
@@ -408,7 +532,18 @@ pub fn body(ui: &mut Ui, list: Option<Tab>) {
                     ui.p.stroke(b, 6.0, 1.6, c.faint);
                 }
                 r.cut_left(10.0);
-                ui.icon_button(r.cut_right(30.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::TodoDelete(i));
+                if let Some(target) = target {
+                    let (label, act) = if active == Some(i) {
+                        ui.p.fill(target, 10., c.accent.alpha(0.16));
+                        (tr("Timer and focus").to_owned(), Act::Open(What::Focus))
+                    } else {
+                        (format!("{} · {} {}", tr("Focus"), st.cfg.home.focus_minutes, tr("min")), Act::TodoFocus(i))
+                    };
+                    ui.p.icon(g::FOCUS, target, 16., c.accent);
+                    let spot = ui.spot(target, &label, 10., act);
+                    spot.tip = Some(label);
+                }
+                ui.icon_button(delete, g::CLOSE, tr("Delete"), Act::TodoDelete(i));
                 ui.text(&t.text, r, 13.0, 400, if t.done { c.faint } else { c.text });
             }
         }

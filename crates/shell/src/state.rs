@@ -253,6 +253,10 @@ pub enum Act {
     Timer(i64),
     Focus,
     TimerPause,
+    TimerExtend,
+    TodoFocus(usize),
+    TodoFinish(String),
+    PendingOnly(bool),
     TimerStop,
     Tab(Tab),
     /// Copy it and put it where the user was writing.
@@ -266,6 +270,7 @@ pub enum Act {
     Edit(String),
     TodoDone(usize),
     TodoDelete(usize),
+    TodoUndo,
     NoteOpen(u32),
     NoteDismiss(u32),
     NotesClear,
@@ -334,8 +339,25 @@ pub struct Timer {
     pub ends: Instant,
     pub paused: Option<Duration>,
     pub focus: bool,
+    pub todo_id: Option<String>,
 }
 impl Timer {
+    pub fn can_extend(&self) -> bool {
+        self.total <= smooth_core::date::DAY - 300 && !self.left().is_zero()
+    }
+    pub fn extend_five(&mut self) -> bool {
+        if !self.can_extend() {
+            return false;
+        }
+        let extra = Duration::from_secs(300);
+        self.total += 300;
+        if let Some(left) = &mut self.paused {
+            *left += extra;
+        } else {
+            self.ends += extra;
+        }
+        true
+    }
     pub fn left(&self) -> Duration {
         self.paused.unwrap_or_else(|| self.ends.saturating_duration_since(Instant::now()))
     }
@@ -440,6 +462,7 @@ pub struct State {
     pub events: Vec<Event>,
     pub own: Vec<OwnEvent>,
     pub todos: Vec<Todo>,
+    pub deleted_todo: Option<(usize, Todo)>,
     pub stash: Stash,
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
@@ -449,6 +472,8 @@ pub struct State {
     pub wallpapers: Vec<String>,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
+    pub finished_focus: Option<Timer>,
+    pub pending_only: bool,
 
     // The interface itself.
     pub tab: Tab,
@@ -569,6 +594,7 @@ impl State {
             events: vec![],
             own: vec![],
             todos: vec![],
+            deleted_todo: None,
             stash: Default::default(),
             screen: Default::default(),
             accounts: vec![],
@@ -578,6 +604,8 @@ impl State {
             wallpapers: vec![],
             recent: vec![],
             timer: None,
+            finished_focus: None,
+            pending_only: false,
             tab: Tab::Stash,
             day: Date::of(now),
             month: true,
@@ -600,6 +628,20 @@ impl State {
             checking_managers: false,
             integration: Default::default(),
             autostart: false,
+        }
+    }
+    pub fn focus_index(&self) -> Option<usize> {
+        let session = self.timer.as_ref().or(self.finished_focus.as_ref())?;
+        let id = session.todo_id.as_deref().filter(|id| session.focus && !id.is_empty())?;
+        let mut hits = self.todos.iter().enumerate().filter(|(_, t)| t.id.as_deref() == Some(id));
+        let (i, todo) = hits.next()?;
+        (!todo.done && hits.next().is_none()).then_some(i)
+    }
+    pub fn visible_todos(&self) -> usize {
+        if self.pending_only {
+            self.todos.iter().filter(|t| !t.done).count()
+        } else {
+            self.todos.len()
         }
     }
     pub fn today(&self) -> Date {
@@ -763,6 +805,42 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn extending_a_round_preserves_pause_and_the_day_limit() {
+        let until = Instant::now() + Duration::from_secs(100);
+        let mut timer = Timer { total: 85_800, ends: until, paused: None, focus: true, todo_id: None };
+        assert!(timer.extend_five());
+        assert_eq!(timer.ends, until + Duration::from_secs(300));
+        timer.paused = Some(Duration::from_millis(500));
+        assert!(timer.extend_five());
+        assert_eq!(timer.left(), Duration::from_millis(300_500));
+        assert_eq!(timer.total, 86_400);
+        assert!(!timer.extend_five());
+        timer.total = 60;
+        timer.paused = None;
+        timer.ends = Instant::now();
+        assert!(!timer.extend_five());
+    }
+
+    #[test]
+    fn only_a_unique_unfinished_todo_links_to_focus() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        st.todos = vec![Todo { id: Some("a".into()), text: "Same".into(), done: false, day: st.today() }; 2];
+        st.timer = Some(Timer { total: 60, ends: Instant::now(), paused: None, focus: true, todo_id: Some("a".into()) });
+        assert!(st.focus_index().is_none());
+        st.todos[0].id = None;
+        assert_eq!(st.focus_index(), Some(1));
+        st.todos.swap(0, 1);
+        assert_eq!(st.focus_index(), Some(0));
+        st.todos[0].done = true;
+        assert!(st.focus_index().is_none());
+        assert_eq!(st.visible_todos(), 2);
+        st.pending_only = true;
+        assert_eq!(st.visible_todos(), 1);
+        st.todos.remove(0);
+        assert!(st.focus_index().is_none());
+    }
+
     #[test]
     fn small_tray_art_preserves_samples_and_premultiplied_edges() {
         let src = Pixels { w: 3, h: 2, bgra: vec![0, 0, 0, 0, 10, 80, 160, 160, 255, 255, 255, 255, 15, 25, 35, 255, 0, 0, 0, 0, 0, 90, 0, 90] };

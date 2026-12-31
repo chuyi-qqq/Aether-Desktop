@@ -321,6 +321,8 @@ fn workspace(f: &mut Flow, st: &State) {
     for (icon, title, panel) in [(g::STASH, "剪贴板历史", What::Clips), (g::FOCUS, "专注计时", What::Focus), (g::TODO, "待办", What::Todos)] {
         f.add(cell, |ui, r| {
             let active = panel == What::Focus && st.timer.is_some();
+            let paused = active && st.timer.as_ref().is_some_and(|t| t.paused.is_some());
+            let ended = panel == What::Focus && st.finished_focus.is_some();
             let pending = if panel == What::Todos { st.todos.iter().filter(|t| !t.done).count() } else { 0 };
             let count = pending > 0;
             let c = ui.c;
@@ -329,11 +331,24 @@ fn workspace(f: &mut Flow, st: &State) {
                 ui.p.fill(hit.inset(2., 2.), 12., c.accent.alpha(0.16));
             }
             ui.p.icon(icon, hit, cell * 0.5, if active { c.accent } else { c.text });
+            if ended || paused {
+                let badge = rect(hit.right() - 15., hit.y, 15., 15.);
+                ui.p.circle(badge.cx(), badge.cy(), 7.5, c.accent);
+                ui.p.icon(if ended { g::CHECK } else { g::PAUSE }, badge, 9., c.on_accent);
+            }
             if count {
                 ui.p.circle(hit.right() - 6., hit.y + 6., 3.2, c.accent);
             }
             let s = ui.spot(hit, title, 10., Act::Toggle(panel));
-            s.tip = Some(if count { format!("待办 · {pending} 项未完成") } else { title.into() });
+            s.tip = Some(if count {
+                format!("待办 · {pending} 项未完成")
+            } else if ended {
+                tr("Focus is over").into()
+            } else if paused {
+                tr("Paused").into()
+            } else {
+                title.into()
+            });
         });
     }
     f.gap(6.);

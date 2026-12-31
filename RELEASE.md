@@ -1,4 +1,49 @@
-# Aether Desktop v0.5.0-preview.5
+# Aether Desktop v0.5.0-preview.6
+
+## 2026-12-31 · 从待办开始专注
+
+[**下载 Windows 11 x64 便携版**](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.6/Aether-Desktop-v0.5.0-preview.6-Windows-x64.zip) · [SHA-256 校验](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.6/SHA256SUMS.txt) · [完整源码](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.6/Aether-Desktop-v0.5.0-preview.6-source.zip)
+
+**从一条待办开始专注。** 打开工具 Dock 的待办清单，点任务右侧的靶心，就会按你设置的时长开始专注。倒计时归零时，任务仍然保留。你可以选择「完成待办」「再来一轮」或「休息 5 分钟」。
+
+<img src="https://raw.githubusercontent.com/chuyi-qqq/Aether-Desktop/v0.5.0-preview.6/docs/images/focus-056.png" width="480" alt="专注面板显示关联任务、剩余时间和四个操作按钮">
+
+## 待办与专注
+
+- **整理清单**　切换「全部」和「未完成」查看任务。误点 × 后，在输入框旁点「撤销删除」，可在 12 秒内恢复最近删除的一条。
+- **随时加时**　点「+5 分钟」延长当前计时，暂停时加时会保持暂停。工具 Dock 的靶心会标出暂停和本轮结束状态。
+- **分开停表和完成任务**　点「结束」只停表，点「完成待办」会同时停表并勾选任务。如果在清单里直接勾选或删除关联任务，计时会独立继续。
+- **保护隐私**　工具 Dock 和到时提醒不显示任务正文。计时记录只用本轮标识关联待办。专注时仅静音 Aether 的提醒。
+
+## 修复与兼容
+
+- 修复从搜索、快捷计时或控制中心启动计时时覆盖已有计时的问题。遇到正在运行或已暂停的计时，会先打开当前面板。
+- 核对每轮专注的关联标识，避免因任务同名或列表位置变化而勾错待办。正常模式下重启 Aether 会恢复仍有效的计时及关联。撤销、筛选和到时后的操作选项只保留到本次运行结束。
+- 沿用原生 Rust 界面和现有计时调度，没有增加第三方依赖或常驻服务。
+
+## 升级与试用
+
+1. 正常退出旧版，备份 `AetherData`，保留原程序。把解压出的 `v0.5.0-preview.6` 文件夹放在旧版本文件夹旁。
+2. 将备份的 `AetherData` 整个复制到新版 `体验版` 目录，与 `Aether.exe` 放在一起。请勿覆盖已有数据。沿用 `v版本号\体验版\Aether.exe` 结构时，首次普通启动可接续原先已开启的登录自启。桌面快捷方式需自行更新。Arke 和 Argus 仍可分别管理。详见[升级与恢复](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.6/RECOVERY.md)。
+3. 首次体验可在程序目录运行 `.\Aether.exe --try`，保留 Windows 任务栏和系统快捷键。正常模式默认隐藏系统任务栏并接管部分快捷键，可在设置中选择「退出并恢复」。
+
+## 验证范围
+
+360 项常规测试和 16 项专项检查通过。隐藏窗口验证了从待办启动专注、暂停加时、删除撤销和到时选择。到期事件使用模拟时间验证。实际升级后检查了桌面入口、数据迁移和登录启动命令。本轮未重启 Windows，未做整轮计时等待、游戏实战或网易云长时间同步测试。
+
+[使用说明](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.6/PREVIEW.md) · [验证记录](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.6/VALIDATION.md) · [与 preview.5 对比](https://github.com/chuyi-qqq/Aether-Desktop/compare/v0.5.0-preview.5...v0.5.0-preview.6)
+
+## English
+
+Start a focus session from a pending task in the Tools Dock. Add five minutes even while paused, mark the task done, start another round or take a five-minute break. Filter pending tasks and undo the latest deletion within 12 seconds. Timer shortcuts now open the current session and preserve the remaining time.
+
+Quit the old version and back up `AetherData` before upgrading. Copy the folder next to the new executable and keep the original. See the [English guide](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.6/README.en.md).
+
+Based on [Smooth](https://github.com/fursonek/smooth) by fursonek and contributors. Released under GPL-3.0-only. [Credits](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.6/CREDITS.md) · [Modifications](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.6/MODIFICATIONS.md) · [Third-party notices](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.6/THIRD_PARTY.md)
+
+---
+
+# 历史发布 · Aether Desktop v0.5.0-preview.5
 
 [**下载 Windows 11 x64 便携版**](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.5/Aether-Desktop-v0.5.0-preview.5-Windows-x64.zip) · [SHA-256 校验](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.5/SHA256SUMS.txt) · [完整源码](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.5/Aether-Desktop-v0.5.0-preview.5-source.zip)
 

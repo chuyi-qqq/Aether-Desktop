@@ -38,6 +38,7 @@ pub enum Tick {
     Indicator,
     Minute,
     Second,
+    ForgetTodo,
     Playback,
     Stats,
     /// Something the pill shows has run out.
@@ -288,7 +289,7 @@ fn wall_ms() -> i64 {
 fn keep_timer(timer: Option<&Timer>) -> KeptTimer {
     let Some(t) = timer else { return KeptTimer::default() };
     let at = wall_ms();
-    KeptTimer { total: t.total, left: t.left().as_millis() as i64, at: at / 1000, fraction_ms: (at % 1000) as u16, paused: t.paused.is_some(), focus: t.focus }
+    KeptTimer { total: t.total, left: t.left().as_millis() as i64, at: at / 1000, fraction_ms: (at % 1000) as u16, paused: t.paused.is_some(), focus: t.focus, todo_id: t.todo_id.clone() }
 }
 
 impl App {
@@ -911,6 +912,10 @@ impl App {
                 if self.st.cfg.ai.enabled().iter().any(|v| *v) {
                     self.after(Tick::Limits, 300_000);
                 }
+            }
+            Tick::ForgetTodo => {
+                self.st.deleted_todo = None;
+                self.dirty |= topic::LISTS;
             }
             Tick::Save => self.queue_save(),
             Tick::Restyle => self.restyle(),
@@ -2513,8 +2518,13 @@ impl App {
         self.timer_storage = true;
         self.st.timer = t.remaining_ms(wall_ms()).map(|ms| {
             let left = Duration::from_millis(ms as u64);
-            Timer { total: t.total, ends: Instant::now() + left, paused: t.paused.then_some(left), focus: t.focus }
+            Timer { total: t.total, ends: Instant::now() + left, paused: t.paused.then_some(left), focus: t.focus, todo_id: t.todo_id }
         });
+        if self.st.focus_index().is_none() {
+            if let Some(timer) = &mut self.st.timer {
+                timer.todo_id = None;
+            }
+        }
         if self.st.timer.is_some() {
             self.dirty |= topic::TIMER;
         }
@@ -2531,6 +2541,9 @@ impl App {
 
     fn timer_done(&mut self) {
         let Some(t) = self.st.timer.take() else { return };
+        let focus = t.focus;
+        let total = t.total;
+        self.st.finished_focus = focus.then_some(t);
         self.timer_changed();
         if self.quiet() || crate::gaming::foreground(&self.st.cfg.games, wins::foreground(), &self.st.wins) {
             return;
@@ -2540,8 +2553,8 @@ impl App {
                 let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK);
             }
         }
-        let len = smooth_core::i18n::exact(t.total);
-        self.say(if t.focus { tr("Focus is over") } else { tr("Time is up") }, &len);
+        let len = smooth_core::i18n::exact(total);
+        self.say(if focus { tr("Focus is over") } else { tr("Time is up") }, &len);
     }
 
     // Settings and files.
@@ -2833,7 +2846,7 @@ mod tests {
         exercise_drag(&mut app);
         exercise_seek(&mut app);
         app.open(What::Focus, None, None);
-        app.st.timer = Some(Timer { total: 60, ends: until, paused: None, focus: false });
+        app.st.timer = Some(Timer { total: 60, ends: until, paused: None, focus: false, todo_id: None });
         app.event(Ev::Visible(false));
         app.settle();
         assert_eq!(app.timers.iter().find(|x| x.0 == Tick::Second).map(|x| x.1), Some(until), "screen off only needs expiry");
@@ -2866,6 +2879,9 @@ mod tests {
         app.st.timer = None;
         app.restore_timer();
         assert_eq!(app.st.timer.as_ref().unwrap().paused.unwrap().as_millis(), left);
+        app.act(Act::Timer(300), app.keyboard());
+        assert!(app.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_some()), "a shortcut replaced the paused focus session");
+        app.close(false);
         app.act(Act::TimerPause, app.keyboard());
         assert!(app.st.timer.as_ref().unwrap().paused.is_none());
         app.act(Act::TimerStop, app.keyboard());
@@ -2876,6 +2892,7 @@ mod tests {
         app.submit(Field::Todo);
         assert_eq!(app.st.todos.last().unwrap().text, "午餐 13:00");
         assert!(app.st.own.is_empty());
+        exercise_task_focus(&mut app);
         app.st.day = app.st.today().add(2);
         app.st.drafts.insert(Field::Agenda, TextBox::new("Lunch 13:00"));
         app.submit(Field::Agenda);
@@ -2895,7 +2912,7 @@ mod tests {
         app.after(Tick::Reveal, 100);
         app.after(Tick::Indicator, 50);
         app.after(Tick::Lyric, 50);
-        app.st.timer = Some(Timer { total: 60, ends: until, paused: None, focus: true });
+        app.st.timer = Some(Timer { total: 60, ends: until, paused: None, focus: true, todo_id: None });
         app.after(Tick::Second, 5);
         app.after(Tick::Playback, 50);
         app.set_game(true);
@@ -2915,7 +2932,7 @@ mod tests {
         app.tick(Tick::Switcher);
         app.say("demo", "test");
         app.volume_shown();
-        app.st.timer = Some(Timer { total: 1, ends: Instant::now(), paused: None, focus: true });
+        app.st.timer = Some(Timer { total: 1, ends: Instant::now(), paused: None, focus: true, todo_id: None });
         app.tick(Tick::Second);
         assert!(app.unsaved.timer && app.save());
         app.restore_timer();
@@ -2979,6 +2996,91 @@ mod tests {
             click(app, Slot::Menu, &choices[next].name);
             assert!(app.shown.menu.is_none());
         }
+    }
+
+    fn exercise_task_focus(app: &mut App) {
+        let click = |app: &mut App, target: fn(&Act) -> bool| {
+            use crate::win::Button;
+            app.settle();
+            let s = &app.screens[0];
+            let (slot, page) = [Slot::Pop, Slot::Sheet, Slot::Bar(Island::Workspace), Slot::Bar(Island::Pill)]
+                .into_iter()
+                .find_map(|slot| s.surface(slot).filter(|p| Some(&p.what) == app.panel()).map(|p| (slot, &p.page)))
+                .unwrap();
+            let (place, r) = page
+                .order()
+                .into_iter()
+                .find_map(|place| {
+                    let (spot, rect) = s.spot(slot, place)?;
+                    target(&spot.act).then_some((place, rect))
+                })
+                .expect("focus control missing");
+            assert_eq!(s.hit(&app.st, r.cx(), r.cy()), Some((slot, Some(place))));
+            let (x, y) = (s.m.x + (r.cx() * s.scale).round() as i32, s.m.y + (r.cy() * s.scale).round() as i32);
+            let hwnd = s.input;
+            app.input(Ev::Press(hwnd, Button::Left, x, y));
+            app.input(Ev::Release(hwnd, Button::Left, x, y));
+        };
+        let before = app.st.cfg.alerts.do_not_disturb;
+        app.st.cfg.alerts.do_not_disturb = true;
+        app.st.drafts.insert(Field::Todo, TextBox::new("午餐 13:00"));
+        app.submit(Field::Todo);
+        app.open(What::Todos, None, None);
+        click(app, |a| matches!(a, Act::PendingOnly(true)));
+        assert!(app.st.pending_only);
+        click(app, |a| matches!(a, Act::TodoFocus(1)));
+        assert_eq!(app.panel(), Some(&What::Focus));
+        assert_eq!(app.st.focus_index(), Some(1));
+        click(app, |a| matches!(a, Act::TimerPause));
+        let left = app.st.timer.as_ref().unwrap().left().as_millis();
+        click(app, |a| matches!(a, Act::TimerExtend));
+        app.act(Act::TodoFocus(0), app.keyboard());
+        assert_eq!(app.st.focus_index(), Some(1));
+        assert!(app.save());
+        assert!(!std::fs::read_to_string(file("timer.json")).unwrap().contains("午餐"));
+        app.st.timer = None;
+        app.st.todos = store::load(&file("todos.json")).unwrap();
+        app.restore_timer();
+        assert_eq!(app.st.timer.as_ref().unwrap().paused.unwrap().as_millis(), left + 300_000);
+        assert_eq!(app.st.focus_index(), Some(1));
+        app.open(What::Todos, None, None);
+        click(app, |a| matches!(a, Act::TodoDelete(0)));
+        assert_eq!(app.st.focus_index(), Some(0));
+        assert!(app.waiting(Tick::ForgetTodo));
+        click(app, |a| matches!(a, Act::TodoUndo));
+        app.act(Act::TodoUndo, app.keyboard());
+        assert_eq!(app.st.focus_index(), Some(1));
+        assert_eq!(app.st.todos.len(), 2);
+        assert!(!app.waiting(Tick::ForgetTodo));
+        app.act(Act::TodoDelete(0), app.keyboard());
+        app.cancel(Tick::ForgetTodo);
+        app.tick(Tick::ForgetTodo);
+        app.act(Act::TodoUndo, app.keyboard());
+        assert_eq!(app.st.todos.len(), 1);
+        assert_eq!(app.st.focus_index(), Some(0));
+        click(app, |a| matches!(a, Act::Open(What::Focus)));
+        click(app, |a| matches!(a, Act::TimerPause));
+        let old = app.st.todos[0].id.clone().unwrap();
+        app.st.timer.as_mut().unwrap().ends = Instant::now();
+        app.tick(Tick::Second);
+        assert!(app.st.timer.is_none() && app.st.finished_focus.is_some() && !app.st.todos[0].done);
+        click(app, |a| matches!(a, Act::TodoFocus(0)));
+        app.act(Act::TodoFinish(old), app.keyboard());
+        assert!(!app.st.todos[0].done && app.st.finished_focus.is_none());
+        app.st.timer.as_mut().unwrap().ends = Instant::now();
+        app.tick(Tick::Second);
+        click(app, |a| matches!(a, Act::TodoFinish(_)));
+        assert!(app.st.todos[0].done && app.st.focus_index().is_none());
+        click(app, |a| matches!(a, Act::Timer(300)));
+        assert!(app.st.finished_focus.is_none() && app.st.timer.as_ref().is_some_and(|t| !t.focus && t.total == 300 && t.todo_id.is_none()));
+        app.act(Act::TimerStop, app.keyboard());
+        app.act(Act::TodoDone(0), app.keyboard());
+        app.act(Act::TodoFocus(0), app.keyboard());
+        app.act(Act::TodoDelete(0), app.keyboard());
+        assert!(app.st.timer.as_ref().unwrap().todo_id.is_none());
+        app.act(Act::TimerStop, app.keyboard());
+        app.st.cfg.alerts.do_not_disturb = before;
+        app.close(false);
     }
 
     fn exercise_settings_search(app: &mut App) {

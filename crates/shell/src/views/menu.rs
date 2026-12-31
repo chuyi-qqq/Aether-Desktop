@@ -116,6 +116,9 @@ fn controls(st: &State, control: &Control) -> Vec<Option<Item>> {
         Control::Todo(index) => {
             let mut v = vec![];
             if let Some(t) = st.todos.get(*index) {
+                if !t.done && st.timer.is_none() {
+                    v.push(i(g::FOCUS, tr("Focus"), Act::TodoFocus(*index)));
+                }
                 v.extend([i(g::CHECK, if t.done { "标为未完成" } else { "标为完成" }, Act::TodoDone(*index)), i(g::COPY, "复制待办内容", Act::Copy(t.text.clone())), None]);
             }
             v.push(pref(g::HOME, "待办与主页", Page::Home));
