@@ -15,11 +15,15 @@ Aether Desktop\
   v0.4.9-rc.1\体验版\Aether.exe
   v0.5.0-preview.1\体验版\Aether.exe
   v0.5.0-preview.2\体验版\Aether.exe
+  v0.5.0-preview.3\体验版\Aether.exe
+  v0.5.0-preview.4\体验版\Aether.exe
 ```
 
 如果旧版的程序直接放在解压根目录，或两版目录层级不同，已开启自启的用户应在旧版退出前关闭旧版自启，在新版正常运行后重新开启。旧版已按上图存放且自启有效时，请保留它的自启设置。
 
 ## 保留用户配置
+
+从 preview.3 起，正式运行时用 AetherData 内的 timer.json 保存专注和计时状态。迁移数据时一并保留该文件。旧版若未写出记录，无法恢复仅存在于内存中的计时。
 
 1. 保留旧版程序原路径、数据与快捷方式。旧版若接管 Win+E，先在旧版关闭该开关。正常退出旧版，备份 AetherData。
 2. 旧版若接管目录、磁盘或此电脑，在原版文件管理设置中关闭关联，或在旧程序所在目录运行 `.\Aether.exe --restore-folders`。不要在不同路径强制清理。用新版 `--folder-status` 复核，发现异常请先停止切换。

@@ -279,13 +279,11 @@ impl App {
                         None => t.paused = Some(t.left()),
                     }
                 }
-                self.cancel(Tick::Second);
-                self.dirty |= topic::TIMER;
+                self.timer_changed();
             }
             Act::TimerStop => {
                 self.st.timer = None;
-                self.cancel(Tick::Second);
-                self.dirty |= topic::TIMER;
+                self.timer_changed();
             }
 
             Act::Tab(t) => {
@@ -617,8 +615,7 @@ impl App {
     }
     fn timer(&mut self, secs: i64, focus: bool) {
         self.st.timer = Some(Timer { total: secs, ends: Instant::now() + Duration::from_secs(secs.max(1) as u64), paused: None, focus });
-        self.cancel(Tick::Second);
-        self.dirty |= topic::TIMER;
+        self.timer_changed();
         if self.panel() == Some(&What::Start) {
             self.close(true);
         }
@@ -680,25 +677,21 @@ impl App {
                 }
             }
             Field::Search | Field::Filter | Field::Clips => {}
-            Field::Todo | Field::Agenda => {
-                let today = self.st.today();
-                // On another day's page a day has to be named only to mean a different one.
-                let page = if f == Field::Agenda { self.st.day } else { today };
-                let Some(e) = quickadd::parse(&text, today, page) else { return };
-                let day = e.day;
-                match (f, e.minutes) {
-                    (Field::Todo, None) => {
-                        self.st.todos.push(Todo { text: e.title, done: false, day });
-                        self.todos_changed();
-                    }
-                    (_, m) => {
-                        self.st.own.push(OwnEvent { title: e.title, start: day.at(m.unwrap_or(0)) });
-                        self.events_changed();
-                        if f == Field::Todo {
-                            self.st.day = day;
-                        }
-                    }
+            Field::Todo => {
+                if text.is_empty() {
+                    return;
                 }
+                self.st.todos.push(Todo { text, done: false, day: self.st.today() });
+                self.todos_changed();
+                self.reveal = true;
+                clear(self);
+            }
+            Field::Agenda => {
+                let Some(e) = quickadd::parse(&text, self.st.today(), self.st.day) else { return };
+                self.st.own.push(OwnEvent { title: e.title, start: e.day.at(e.minutes.unwrap_or(0)) });
+                self.st.day = e.day;
+                self.events_changed();
+                self.reveal = true;
                 clear(self);
             }
             Field::Timer => {

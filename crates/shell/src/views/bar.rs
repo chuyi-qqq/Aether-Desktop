@@ -317,12 +317,12 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
 
 fn workspace(f: &mut Flow, st: &State) {
     let cell = (f.h - 10.).clamp(32., 42.);
-    let pending = st.todos.iter().filter(|t| !t.done).count();
     f.gap(6.);
     for (icon, title, panel) in [(g::STASH, "剪贴板历史", What::Clips), (g::FOCUS, "专注计时", What::Focus), (g::TODO, "待办", What::Todos)] {
         f.add(cell, |ui, r| {
             let active = panel == What::Focus && st.timer.is_some();
-            let count = panel == What::Todos && pending > 0;
+            let pending = if panel == What::Todos { st.todos.iter().filter(|t| !t.done).count() } else { 0 };
+            let count = pending > 0;
             let c = ui.c;
             let hit = r.center(cell, cell);
             if active {
@@ -845,6 +845,8 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
                 }
             });
             f.gap(10.0);
+            let motion = st.look.animations && !st.background_game;
+            let animate = motion && t.playing;
             let lyrics = st.cfg.home.lyrics && st.lyrics.ready();
             let shown = if lyrics {
                 if ctx.w < 1000. {
@@ -861,13 +863,12 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
                     if let Some(frame) = st.lyrics.display(t) {
                         let two = st.cfg.home.lyrics_two_lines;
                         let mut a = if two { rect(r.x, r.cy() - 17., r.w, 18.) } else { r };
-                        let animate = st.look.animations && t.playing;
                         let fade = if animate && frame.highlight.is_none() { frame.fade } else { 1. };
                         a.y += (1. - fade) * 2.;
                         let style = Ui::style(13., 600, c.dim.mix(c.text, fade), Align::Left);
                         if let Some(prefix) = frame.highlight {
                             let finish = ui.p.measure(prefix, 13., 600);
-                            let width = if st.look.animations {
+                            let width = if motion {
                                 let start = ui.p.measure(frame.before, 13., 600);
                                 start + (finish - start) * frame.progress
                             } else {
@@ -898,7 +899,7 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
                                 }
                                 ui.p.unclip();
                             }
-                        } else if ui.p.measure(frame.text, 13., 600) > a.w && st.cfg.look.marquee && st.look.animations && t.playing {
+                        } else if ui.p.measure(frame.text, 13., 600) > a.w && st.cfg.look.marquee && animate {
                             ui.out.marquee = Some((a, frame.text.to_owned(), style));
                         } else {
                             ui.p.text(frame.text, a, style);
@@ -913,7 +914,7 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
                 let sub = if lyrics && st.lyrics.needs_alignment(t) { "等待切歌或本地校时" } else { t.artist.as_str() };
                 let (title, artist) = if sub.is_empty() { (r, None) } else { (rect(r.x, r.cy() - 17.0, r.w, 18.0), Some(rect(r.x, r.cy() + 1.0, r.w, 16.0))) };
                 let style = Ui::style(13.0, 600, c.text, Align::Left);
-                if full > r.w && st.cfg.look.marquee && st.look.animations && t.playing {
+                if full > r.w && st.cfg.look.marquee && animate {
                     ui.out.marquee = Some((title, t.title.clone(), style));
                 } else {
                     ui.p.text(&t.title, title, style);
@@ -924,10 +925,10 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
             });
             f.gap(6.0);
             f.add(36.0, |ui, r| {
-                if t.playing {
+                if animate {
                     ui.out.wave = Some((r.center(26.0, 20.0), music_color(st)));
-                } else {
-                    ui.p.icon(g::PLAY, r, 14.0, c.text);
+                } else if t.can_toggle {
+                    ui.p.icon(if t.playing { g::PAUSE } else { g::PLAY }, r, 14.0, c.text);
                 }
                 if !t.can_toggle {
                     return;

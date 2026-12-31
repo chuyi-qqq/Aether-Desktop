@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-30, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! Notification-area icons. Programs send them to whatever window is called `Shell_TrayWnd`;
 //! this one stands in front of Explorer's, keeps a copy, and passes every message on.
 use crate::image::{self, Pixels};
@@ -447,11 +447,67 @@ impl QqChecks {
     }
 }
 
+// During logon Explorer can receive NIM_ADD before our window reaches the front.
+// Never manufacture a tray callback from a partial MODIFY. Ask tray-icon owners
+// for a complete registration once the shell has settled.
+#[derive(Default)]
+struct TrayRecovery {
+    scan: bool,
+    recent: Vec<(isize, u32, Instant)>,
+}
+
+impl TrayRecovery {
+    fn missing(&mut self, window: isize, pid: u32, icons: &[Icon], now: Instant) -> bool {
+        if window == 0 || pid == 0 || pid == std::process::id() || icons.iter().any(|i| i.hwnd == window && (i.owner == 0 || i.owner == pid) && (i.hidden || i.available())) {
+            return false;
+        }
+        self.recent.retain(|(_, _, t)| now.saturating_duration_since(*t) < Duration::from_secs(60));
+        if self.recent.len() >= 64 || self.recent.iter().any(|(h, p, _)| (*h, *p) == (window, pid)) {
+            return false;
+        }
+        self.recent.push((window, pid, now));
+        true
+    }
+    fn collect(&mut self, icons: &[Icon], now: Instant, ask: &mut Vec<(isize, u32)>) {
+        if !std::mem::take(&mut self.scan) {
+            return;
+        }
+        let mut after = None;
+        for _ in 0..128 {
+            let Ok(h) = (unsafe { FindWindowExW(None, after, w!("tray_icon_app"), None) }) else { break };
+            after = Some(h);
+            let owner = id(h);
+            let pid = window_pid(owner);
+            if self.missing(owner, pid, icons, now) && !ask.contains(&(owner, pid)) {
+                ask.push((owner, pid));
+            }
+        }
+    }
+}
+
+fn tray_window(owner: isize) -> bool {
+    if owner == 0 {
+        return false;
+    }
+    let mut name = [0u16; 32];
+    let n = unsafe { GetClassNameW(hwnd(owner), &mut name) } as usize;
+    name[..n].iter().copied().eq("tray_icon_app".encode_utf16())
+}
+
+fn tray_reply(local: LRESULT, explorer: LRESULT) -> LRESULT {
+    if local.0 == 0 {
+        explorer
+    } else {
+        local
+    }
+}
+
 struct Host {
     icons: Vec<Icon>,
     post: Post<Event>,
     restart: Restart,
     checks: QqChecks,
+    recovery: TrayRecovery,
     interrupted: bool,
 }
 thread_local!(static HOST: RefCell<Option<Host>> = const { RefCell::new(None) });
@@ -650,8 +706,15 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 }
                 // Sending to Explorer can re-enter this window with a NEWER frame.
                 // Commit and queue this request first, outside the borrow when forwarding.
-                forward(m, w, l);
-                ok
+                let shell = forward(m, w, l);
+                if ok.0 == 0 && r.what == MODIFY && tray_window(r.hwnd) && !(r.flags & NIF_STATE.0 != 0 && r.mask & r.state & NIS_HIDDEN.0 != 0) {
+                    HOST.with_borrow_mut(|host| {
+                        if let Some(host) = host {
+                            host.recovery.scan = true;
+                        }
+                    });
+                }
+                tray_reply(ok, shell)
             }
             WM_TIMER => {
                 let bar = lend_tasks(h);
@@ -666,7 +729,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 let dead = HOST.with_borrow_mut(|host| {
                     let host = host.as_mut()?;
                     let n = host.icons.len();
-                    host.icons.retain(|i| if i.is_qq() && i.owner != 0 { window_pid(i.hwnd) == i.owner } else { IsWindow(Some(hwnd(i.hwnd))).as_bool() });
+                    host.icons.retain(|i| if i.owner != 0 { window_pid(i.hwnd) == i.owner } else { IsWindow(Some(hwnd(i.hwnd))).as_bool() });
                     host.interrupted |= RESUMED.swap(false, Relaxed) || displaced || host.restart.bar != bar;
                     ask = host.restart.tick(bar, first == Some(h), &host.icons, window_pid);
                     let now = Instant::now();
@@ -676,6 +739,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     }
                     if bar != 0 && first == Some(h) && host.restart.wait == 0 {
                         let foreground = if host.icons.iter().any(|i| i.verify_qq) { window_pid(id(GetForegroundWindow())) } else { 0 };
+                        host.recovery.scan |= host.interrupted;
+                        host.recovery.collect(&host.icons, now, &mut ask);
                         host.checks.tick(&host.icons, now, foreground, std::mem::take(&mut host.interrupted), &mut ask);
                     }
                     changed.then(|| (host.post.clone(), snapshot(&host.icons)))
@@ -713,7 +778,7 @@ pub fn start(post: Post<Event>) {
         let Ok(hi) = GetModuleHandleW(None) else { return };
         let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi.into(), lpszClassName: w!("Shell_TrayWnd"), ..Default::default() };
         RegisterClassW(&wc);
-        HOST.set(Some(Host { icons: vec![], post, restart: Restart::default(), checks: QqChecks::default(), interrupted: false }));
+        HOST.set(Some(Host { icons: vec![], post, restart: Restart::default(), checks: QqChecks::default(), recovery: TrayRecovery { scan: true, ..Default::default() }, interrupted: false }));
         let Ok(h) = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("Shell_TrayWnd"), None, WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None) else { return };
         // Programs look for the notification area inside.
         let _ = CreateWindowExW(Default::default(), w!("Static"), None, WS_CHILD, 0, 0, 0, 0, Some(h), None, Some(hi.into()), None);
@@ -1152,6 +1217,33 @@ mod tests {
         assert_eq!(icons[0].image.as_deref(), pixel(4).as_ref());
     }
 
+    #[test]
+    fn explorer_can_accept_an_update_we_missed() {
+        let mut icons = vec![];
+        let r = parse(&wire(MODIFY, 2, NIF_TIP.0, "temporary")).unwrap();
+        assert_eq!(apply(&mut icons, &r, |_| None, drop), None);
+        assert!(icons.is_empty());
+        for (local, shell, result) in [(0, 0, 0), (0, 1, 1), (1, 0, 1), (1, 1, 1)] {
+            assert_eq!(tray_reply(LRESULT(local), LRESULT(shell)), LRESULT(result));
+        }
+    }
+    #[test]
+    fn tray_recovery_is_bounded_and_respects_hidden_and_reused_windows() {
+        let mut recovery = TrayRecovery::default();
+        let now = Instant::now();
+        let h = 42;
+        let pid = std::process::id() + 1;
+        let mut icon = Icon { hwnd: h, owner: pid, hidden: true, ..Default::default() };
+        assert!(!recovery.missing(h, pid, std::slice::from_ref(&icon), now));
+        icon.hidden = false;
+        icon.image = pixel(50).map(Arc::new);
+        assert!(!recovery.missing(h, pid, std::slice::from_ref(&icon), now));
+        assert!(!recovery.missing(h, 0, &[], now));
+        assert!(recovery.missing(h, pid, &[], now));
+        assert!(!recovery.missing(h, pid, &[], now + Duration::from_secs(59)));
+        assert!(recovery.missing(h, pid + 1, &[icon], now + Duration::from_secs(59)));
+        assert!(recovery.missing(h, pid, &[], now + Duration::from_secs(61)));
+    }
     #[test]
     fn life_of_an_icon() {
         let mut l = vec![];

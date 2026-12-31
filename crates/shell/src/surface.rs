@@ -917,6 +917,22 @@ impl Page {
         if matches!(w, What::Settings(_)) && self.out.settings_hits.as_ref().is_some_and(|h| h.is_empty() || cx.st.settings_selected == 0) {
             return self.jump(cx, w, 0.);
         }
+        if matches!(w, What::Calendar | What::Todos | What::Home) {
+            if let Some(b) = &self.body {
+                let added = b.out.spots.iter().find(|s| match s.act {
+                    Act::EventDelete(i) => i + 1 == cx.st.own.len(),
+                    Act::TodoDone(i) => i + 1 == cx.st.todos.len(),
+                    _ => false,
+                });
+                if let Some(spot) = added {
+                    let y = spot.r.cy();
+                    if y - 20. < b.scroll || y + 20. > b.scroll + b.area.h {
+                        return self.jump(cx, w, y - b.area.h * 0.5);
+                    }
+                }
+            }
+            return Ok(());
+        }
         match self.body.as_ref().and_then(|b| b.out.ring) {
             Some((r, _)) => self.show_body(cx, w, r),
             None => Ok(()),

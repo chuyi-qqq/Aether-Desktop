@@ -31,12 +31,7 @@ fn weeks(st: &State) -> usize {
     ((first.days() - start.days()) as usize + first.month_len() as usize).div_ceil(7)
 }
 fn agenda_height(st: &State) -> f32 {
-    let n = st.agenda(st.day).len();
-    if n == 0 {
-        40.0
-    } else {
-        n.min(4) as f32 * 40.0
-    }
+    st.agenda_items(st.day).take(4).count().max(1) as f32 * 40.
 }
 
 pub fn calendar_size(st: &State, ctx: Ctx) -> (f32, f32) {
@@ -230,7 +225,12 @@ pub(super) fn media(ui: &mut Ui, r: Rect) {
             s.value = v;
         }
         let w = if keys.w < 224.0 { 42.0 } else { 56.0 };
-        ui.text(&countdown(now as i64), keys.cut_left(w), 11.5, 400, c.dim);
+        let elapsed = match t.clock {
+            smooth_platform::media::Clock::System => countdown(now as i64),
+            smooth_platform::media::Clock::Estimated => format!("≈{}", countdown(now as i64)),
+            smooth_platform::media::Clock::Missing => "–:––".to_owned(),
+        };
+        ui.text(&elapsed, keys.cut_left(w), 11.5, 400, c.dim);
         ui.right(&countdown(t.duration as i64), keys.cut_right(w), 11.5, 400, c.dim);
     } else if st.cfg.home.lyrics {
         let status = st.lyrics.status(Some(t));
@@ -455,8 +455,8 @@ fn calendar(ui: &mut Ui, mut a: Rect, full_month: bool) {
     }
     let entry = a.cut_bottom(40.);
     a.cut_bottom(8.);
-    let list = st.agenda(st.day);
     let count = if full_month { weeks(st) } else { 1 };
+    let dots = st.agenda_dots(first, count * 7);
     let step = ((a.h - 8. - 40.) / count as f32).clamp(21., 40.);
     for week in 0..count {
         for (i, r) in a.cut_top(step).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
@@ -476,19 +476,30 @@ fn calendar(ui: &mut Ui, mut a: Rect, full_month: bool) {
                 c.text
             };
             ui.center(&d.d.to_string(), rect(q.x, q.y - 1.0, q.w, q.h - 4.0), 13.5, 600, col);
-            for k in 0..st.agenda(d).len().min(3) {
-                let n = st.agenda(d).len().min(3) as f32;
+            let markers = dots[week * 7 + i];
+            for k in 0..markers {
+                let n = markers as f32;
                 ui.p.circle(q.cx() + (k as f32 - (n - 1.0) / 2.0) * 5.0, q.bottom() - 6.5, 1.7, if on { c.on_accent } else { c.accent });
             }
             ui.spot(q, &long_date(d), 12.0, Act::Day(d)).role = Role::Radio(on);
         }
     }
     a.cut_top(8.0);
-    let visible = ((a.h + 0.2) / 40.).floor().clamp(0., 4.) as usize;
-    if list.is_empty() {
+    let rows = st.agenda_items(st.day).count();
+    if rows == 0 {
         ui.text(tr("Nothing planned"), a.cut_top(40.0).inset(4.0, 0.0), 13.0, 400, c.dim);
+    } else if a.h > 0. {
+        ui.out.body = Some((a, rows as f32 * 40.));
     }
-    for (i, (start, end, title, place, own)) in list.iter().take(visible).enumerate() {
+    let hint = if st.day == today { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };
+    ui.field(entry, Field::Agenda, hint, Some(g::ADD), 13.0);
+}
+
+pub fn agenda(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let today = st.today();
+    let mut a = ui.p.area();
+    for (start, end, title, place, own) in &st.agenda(st.day) {
         let mut r = a.cut_top(40.0).inset(0.0, 2.0);
         ui.p.fill(r, 11.0, c.card);
         let all_day = end - start >= 86400 || minutes(*start) == 0 && (own.is_some() || end > start && minutes(*end) == 0);
@@ -500,15 +511,10 @@ fn calendar(ui: &mut Ui, mut a: Rect, full_month: bool) {
         if let Some(k) = own {
             ui.icon_button(r.cut_right(32.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::EventDelete(*k));
         }
-        if i + 1 == visible && list.len() > visible {
-            ui.right(&format!("+{}", list.len() - visible), r.cut_right(34.0).inset(6.0, 0.0), 12.0, 600, c.dim);
-        }
         let w = ui.p.measure(title, 13.0, 400).min(r.w);
         ui.text(title, r, 13.0, 400, if past { c.dim } else { c.text });
         if !place.is_empty() && r.w - w > 60.0 {
             ui.text(place, rect(r.x + w + 10.0, r.y, r.w - w - 18.0, r.h), 12.0, 400, c.faint);
         }
     }
-    let hint = if st.day == today { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };
-    ui.field(entry, Field::Agenda, hint, Some(g::ADD), 13.0);
 }

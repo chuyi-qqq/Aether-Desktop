@@ -1,6 +1,6 @@
 # Aether Desktop · 来源与致谢
 
-Aether Desktop 0.5.0-preview.2 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
+Aether Desktop 0.5.0-preview.4 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
 
 ## 实际沿用的源码
 
@@ -69,3 +69,11 @@ Aether Desktop 0.5.0-preview.2 是 Windows 11 桌面项目 [Smooth](https://gith
 - Windows Shell 的[文件关联](https://learn.microsoft.com/windows/win32/shell/fa-verbs)用于按当前用户注册打开动作。
 
 如以后引入其他代码、图标、字体或项目资源，请按具体版本核对许可证、版权声明、NOTICE、修改标记和源代码提供要求，并在此更新实际使用范围。
+
+## 0.5.0-preview.3 · 媒体与歌词
+
+感谢 [Microsoft / WinRT API](https://github.com/MicrosoftDocs/winrt-api/blob/docs/windows.media.control/globalsystemmediatransportcontrolssession_sourceappusermodelid.md) 对媒体来源标识的说明。参考了 [amnweb / YASB 媒体组件](https://github.com/amnweb/yasb/wiki/%28Widget%29-Media) 和 [Lyricify Lite](https://github.com/Lyricify/Lyricify/blob/main/docs/Lyricify%20Lite/README.md) 对系统时间轴缺失和跳转误差的说明。本版使用原有 Rust 组件独立实现，没有引入以上项目的代码、图标或音频。
+
+## 0.5.0-preview.4 · 托盘兼容性
+
+感谢 [Clash Verge Rev 贡献者](https://github.com/clash-verge-rev/clash-verge-rev/blob/v2.6.0/src-tauri/src/core/tray/mod.rs) 与 [tauri-apps / tray-icon 贡献者](https://github.com/tauri-apps/tray-icon/blob/tray-icon-v0.27.0/src/platform_impl/windows/mod.rs) 提供公开实现。核对了 Windows 托盘创建、提示更新和任务栏重建时的行为，兼容处理在 Aether 中独立完成。未复制其代码或图标，也没有引入新的依赖。

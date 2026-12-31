@@ -47,8 +47,10 @@ pub struct Cargo {
 
 /// Which island a panel grows out of, if it does.
 pub fn grows_from(st: &State, w: &What) -> Option<Island> {
-    if st.cfg.bar.floating_panels {
+    if st.cfg.bar.floating_panels || st.cfg.bar.dual() {
         None
+    } else if matches!(w, What::Clips | What::Focus | What::Todos) && st.cfg.bar.order.contains(&Island::Workspace) {
+        Some(Island::Workspace)
     } else {
         panel_owner(w)
     }
@@ -428,7 +430,7 @@ impl Overlay {
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
                 What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
-                w if st.cfg.bar.floating_panels && panel_owner(w).is_some() => layout::popover(st, cx.ctx, p.from, s),
+                w if panel_owner(w).is_some() => layout::popover(st, cx.ctx, p.from, s),
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
         };
@@ -1218,6 +1220,27 @@ mod tests {
             st.completion = None;
             screen.refresh(&st, motion, &shown, views::topic::PILL)?;
             assert!(screen.hit(&st, notice.cx(), notice.cy()).is_none());
+            st.own = (0..9).map(|i| smooth_core::store::OwnEvent { title: i.to_string(), start: st.day.at(600 + i) }).collect();
+            shown.panel = Some(Panel { what: What::Calendar, from: status, monitor: m.id });
+            screen.refresh(&st, motion, &shown, views::topic::ALL)?;
+            let slot = if screen.pop.as_ref().is_some_and(|p| p.what == What::Calendar) { Slot::Pop } else { Slot::Sheet };
+            screen
+                .with(&st, motion, slot, |cx, s| -> Result<()> {
+                    let (area, total) = s.page.out.body.unwrap();
+                    assert!(total > area.h);
+                    s.page.reveal(cx, &s.what)?;
+                    let last =
+                        |s: &crate::surface::Surface| s.page.hit(area.right() - 16., area.bottom() - 20.).and_then(|p| s.page.spot(p)).is_some_and(|spot| matches!(spot.act, Act::EventDelete(8)));
+                    assert!(last(s));
+                    assert!(s.page.scroll(cx, &s.what, -total)?);
+                    assert!(!last(s));
+                    assert!(s.page.scroll(cx, &s.what, total)?);
+                    let spot = s.page.hit(area.right() - 16., area.bottom() - 20.).and_then(|p| s.page.spot(p)).unwrap();
+                    assert!(matches!(spot.act, Act::EventDelete(8)));
+                    Ok(())
+                })
+                .unwrap()?;
+            st.own.clear();
             for (what, from) in [(What::Settings(Page::Desktop), status), (What::Quick(Quick::Main), status), (What::Start, dock)] {
                 shown.panel = Some(Panel { what, from, monitor: m.id });
                 screen.refresh(&st, motion, &shown, views::topic::ALL)?;
@@ -1297,8 +1320,13 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         for floating in [false, true, false] {
             st.cfg.bar.floating_panels = floating;
+            st.cfg.bar.order.retain(|i| *i != Island::Workspace);
             for what in [What::Start, What::Home, What::Player, What::Clips, What::Code, What::Shot] {
                 assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Pill));
+            }
+            st.cfg.bar.order.push(Island::Workspace);
+            for tool in [What::Clips, What::Focus, What::Todos] {
+                assert_eq!(grows_from(&st, &tool), (!floating).then_some(Island::Workspace));
             }
             assert_eq!(grows_from(&st, &What::Calendar), (!floating).then_some(Island::Status));
             assert_eq!(grows_from(&st, &What::Quick(Quick::Main)), (!floating).then_some(Island::Status));

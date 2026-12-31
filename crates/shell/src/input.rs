@@ -55,6 +55,14 @@ const WINDOW_DRAG: f32 = 14.0;
 /// How far one notch of the wheel scrolls.
 const NOTCH: f32 = 92.0;
 
+fn wheel_volume(view: Option<&What>, action: Option<&Act>, pill: Pill) -> bool {
+    match view {
+        Some(What::Island(Island::Status)) => matches!(action, Some(Act::Toggle(What::Quick(Quick::Sound)))),
+        Some(What::Island(Island::Pill)) => matches!(pill, Pill::Media | Pill::Volume),
+        _ => false,
+    }
+}
+
 impl App {
     fn index(&self, win: isize) -> Option<usize> {
         self.screens.iter().position(|s| s.input == win)
@@ -296,7 +304,7 @@ impl App {
             _ => None,
         };
         if self.soft {
-            let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.panel().and_then(crate::overlay::panel_owner) == Some(i)));
+            let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.panel().and_then(|w| crate::overlay::grows_from(&self.st, w)) == Some(i)));
             match (&windows, self.panel()) {
                 (Some(a), Some(What::Windows(b))) if a == b => self.cancel(Tick::Unhover),
                 // From one app to the next without waiting.
@@ -717,9 +725,10 @@ impl App {
     fn wheel(&mut self, h: isize, delta: i32, sx: i32, sy: i32) {
         let Some(n) = self.index(h) else { return };
         let (x, y) = self.screens[n].desktop_point(sx, sy);
-        let Some((slot, _)) = self.screens[n].hit(&self.st, x, y) else { return };
-        let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status)));
-        if bar {
+        let Some((slot, hit)) = self.screens[n].hit(&self.st, x, y) else { return };
+        let surface = self.screens[n].surface(slot);
+        let action = hit.and_then(|p| surface?.page.spot(p)).map(|s| &s.act);
+        if wheel_volume(surface.map(|s| &s.what), action, self.st.pill()) {
             // Fine wheels send many small steps.
             self.turned += delta;
             let steps = self.turned / 60;
@@ -727,6 +736,10 @@ impl App {
                 self.turned -= steps * 60;
                 self.volume(steps);
             }
+            return;
+        }
+        self.turned = 0;
+        if surface.is_some_and(|s| matches!(s.what, What::Island(_))) {
             return;
         }
         let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
@@ -1470,6 +1483,20 @@ fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wheel_does_not_adjust_sound_over_unrelated_controls() {
+        let status = Some(&What::Island(Island::Status));
+        let pill = Some(&What::Island(Island::Pill));
+        for action in [Act::Toggle(What::Calendar), Act::Open(What::Menu(Menu::Input)), Act::Toggle(What::Quick(Quick::Main))] {
+            assert!(!wheel_volume(status, Some(&action), Pill::Media));
+        }
+        assert!(wheel_volume(status, Some(&Act::Toggle(What::Quick(Quick::Sound))), Pill::Idle));
+        assert!(!wheel_volume(status, None, Pill::Volume));
+        assert!(wheel_volume(pill, None, Pill::Media) && wheel_volume(pill, None, Pill::Volume));
+        assert!(!wheel_volume(pill, None, Pill::Timer));
+        assert!(!wheel_volume(Some(&What::Calendar), None, Pill::Media));
+    }
 
     #[test]
     fn win_b_skips_controls_and_hidden_icons() {

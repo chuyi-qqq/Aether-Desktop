@@ -1,4 +1,53 @@
-# Aether Desktop v0.5.0-preview.2
+# Aether Desktop v0.5.0-preview.4
+
+[**下载 Windows 11 x64 便携版**](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.4/Aether-Desktop-v0.5.0-preview.4-Windows-x64.zip) · [SHA-256 校验](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.4/SHA256SUMS.txt) · [完整源码](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.4/Aether-Desktop-v0.5.0-preview.4-source.zip)
+
+本次预览版汇集了 preview.2 之后的两轮改动，重点改善托盘图标恢复、日程浏览和专注计时。
+
+## Windows 托盘
+
+- **改善 Clash Verge 等应用的图标恢复。** 登录时，应用可能先向资源管理器注册图标，再向 Aether 发送更新。现在 Aether 会保留 Windows 已接受的更新结果，并向缺少注册信息的兼容窗口请求补发图标。已注册或主动隐藏的图标会跳过，同一进程的同一窗口每分钟最多请求一次。
+- **更容易辨认后台应用。** 托盘提示为空时显示应用名。Clash Verge 只显示应用名称，图标和菜单仍由客户端提供。此次修改不改变系统代理、代理守护或 Clash 的自启动设置。
+
+## 日历和工具 Dock
+
+- 点击时间打开日历。一天有多条日程时可滚动查看，新增后自动定位到对应行，切换日期后从头显示。月历一次汇总各天的日程标记，减少重复计算。
+- 在待办中输入「午餐 13:00」会保留完整文字。要创建定时日程，请从日历添加。非悬浮布局下，工具面板从工具 Dock 展开。
+- 正常运行时，专注和倒计时会保存进度。重启后，运行中的计时按截止时间接续，暂停中的计时保持暂停。
+- 在时钟、输入法、网络和控制中心按钮上滚动不再误调音量。扬声器、媒体卡片和音量提示仍支持滚轮调音。
+
+## 播放、歌词和游戏
+
+- 同一应用提供多个 Windows 媒体会话时，可以逐个切换。
+- 网易云音乐持续返回零进度时，切歌后可根据连续播放状态估算位置，也可启用本地音频校时。优先使用 Windows 提供的有效进度。估算可能受缓冲、拖动和同名重播影响。详见[歌词设置与使用条件](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.4/PREVIEW.md)。
+- 开启后台游戏免打扰后，暂停滚动标题、频谱和逐字高亮动画，保留播放控制。计时器不可见时减少刷新，仍处理到期事件。
+
+## 升级与试用
+
+1. 正常退出旧版，备份 `AetherData`，保留旧版目录。解压后，将 `v0.5.0-preview.4` 放在旧版目录旁，把数据副本放在新版 `体验版\Aether.exe` 旁，避免覆盖已有数据。
+2. 沿用 `v版本号\体验版\Aether.exe` 目录结构时，首次普通启动可接续已开启的登录自启。已禁用的条目保持禁用。Arke 和 Argus 各自管理接管选项。其他安装布局及旧版文件夹关联请先看[升级与恢复](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.4/RECOVERY.md)。
+3. 初次体验可在程序目录运行 `.\Aether.exe --try`，保留 Windows 任务栏和系统快捷键。正常模式默认隐藏系统任务栏并接管部分快捷键，可在设置中选择「退出并恢复」。
+
+## 验证范围
+
+350 项常规测试、14 项专项检查和 1 项实际桌面辅助功能检查通过。另在 Windows 上模拟托盘应用错过首次注册，验证后续更新和图标恢复，并确认 Clash Verge 在托盘中可识别。未覆盖全部第三方托盘客户端、完整 Windows 冷启动、真实游戏及网易云最小化后的长时间同步。
+
+[验证记录](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.4/VALIDATION.md) · [与 preview.2 对比](https://github.com/chuyi-qqq/Aether-Desktop/compare/v0.5.0-preview.2...v0.5.0-preview.4)
+
+## English
+
+- Restore missing tray registrations for compatible apps and show a fallback name when a tooltip is empty. Clash Verge keeps its own icon, menu and proxy settings.
+- Scroll through a busy day, jump to new events and keep time labels in tasks. Focus timers survive a restart, including their paused state.
+- Scrolling over the clock and adjacent status buttons no longer changes the volume. Switch between media sessions from the same app and reduce playback animations during games.
+- NetEase Music can use estimated progress or optional local audio matching when Windows reports zero. Seeking and buffering can affect estimates.
+
+Quit the previous version and back up `AetherData`. Place a copy next to the new executable. Keep the version folders side by side for sign-in migration. See the [English guide](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.4/README.en.md).
+
+Based on [Smooth](https://github.com/fursonek/smooth) by fursonek and contributors. Released under GPL-3.0-only. [Credits](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.4/CREDITS.md) · [Modifications](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.4/MODIFICATIONS.md) · [Third-party notices](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.4/THIRD_PARTY.md)
+
+---
+
+# 历史发布 · Aether Desktop v0.5.0-preview.2
 
 [**下载 Windows 11 x64 便携版**](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.2/Aether-Desktop-v0.5.0-preview.2-Windows-x64.zip) · [校验文件](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.2/SHA256SUMS.txt) · [对应源码](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.2/Aether-Desktop-v0.5.0-preview.2-source.zip)
 

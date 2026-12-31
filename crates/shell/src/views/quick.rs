@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-30, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! Quick settings: what the status island grows into.
 use super::bar::{battery_glyph, net_glyph, percent, volume_glyph};
 use crate::state::*;
@@ -17,12 +17,37 @@ fn tray(st: &State) -> Vec<usize> {
 }
 
 fn tray_label(st: &State, i: usize) -> String {
-    let tip = &st.tray[i].tip;
-    if tip.is_empty() {
-        tr("App in the background").to_string()
-    } else {
-        tip.replace(['\r', '\n'], " ")
+    icon_label(&st.tray[i])
+}
+
+fn icon_label(icon: &smooth_platform::tray::Icon) -> String {
+    let exe = icon.art_key.as_deref().and_then(|v| v.strip_prefix("tray-art:")).and_then(|s| std::path::Path::new(s).file_stem()).and_then(|s| s.to_str());
+    let app = exe.or_else(|| icon.pin_key.strip_prefix("app:")?.rsplit_once(':').map(|(n, _)| n));
+    // The remaining lines of Verge's tooltip can include the private profile name.
+    if app.is_some_and(|n| n.eq_ignore_ascii_case("clash-verge")) {
+        return "Clash Verge".into();
     }
+    if icon.tip.trim().is_empty() {
+        app.filter(|n| !n.is_empty() && !n.contains(['\\', '/', ':'])).unwrap_or_else(|| tr("App in the background")).to_owned()
+    } else {
+        icon.tip.replace(['\r', '\n'], " ")
+    }
+}
+
+#[test]
+fn tray_identity_does_not_depend_on_a_tooltip() {
+    let mut icon = smooth_platform::tray::Icon::default();
+    icon.pin_key = "app:clash-verge:2".into();
+    assert_eq!(icon_label(&icon), "Clash Verge");
+    icon.tip = "Clash Verge 2.6\nProfile: example".into();
+    assert_eq!(icon_label(&icon), "Clash Verge");
+    icon.pin_key = "app:demo:1".into();
+    icon.tip.clear();
+    assert_eq!(icon_label(&icon), "demo");
+    icon.art_key = Some(std::sync::Arc::from(r"tray-art:E:\Examples\Demo App.exe"));
+    assert_eq!(icon_label(&icon), "Demo App");
+    icon.tip = "Online".into();
+    assert_eq!(icon_label(&icon), "Online");
 }
 
 pub(super) fn toggle_pin(key: String) -> Act {

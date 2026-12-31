@@ -38,6 +38,7 @@ pub enum Tick {
     Indicator,
     Minute,
     Second,
+    Playback,
     Stats,
     /// Something the pill shows has run out.
     Pill,
@@ -101,6 +102,7 @@ pub struct Unsaved {
     pub own: bool,
     pub stash: bool,
     pub screen: bool,
+    timer: bool,
 }
 
 impl Unsaved {
@@ -110,9 +112,10 @@ impl Unsaved {
         self.own |= other.own;
         self.stash |= other.stash;
         self.screen |= other.screen;
+        self.timer |= other.timer;
     }
     fn any(self) -> bool {
-        self.config || self.todos || self.own || self.stash || self.screen
+        self.config || self.todos || self.own || self.stash || self.screen || self.timer
     }
 }
 
@@ -185,6 +188,7 @@ pub struct App {
     timers: Vec<(Tick, Instant)>,
     completion_watch: Option<crate::completion::Watch>,
     pub unsaved: Unsaved,
+    timer_storage: bool,
     writer: Option<PendingWrite>,
     write_id: u64,
     lister: wins::Lister,
@@ -265,6 +269,27 @@ fn power_source_changed(before: Option<power::Battery>, after: Option<power::Bat
     before.map(|b| (b.plugged, b.saver)) != after.map(|b| (b.plugged, b.saver))
 }
 
+// Countdown labels round up. Keep each tick tied to the original deadline,
+// even if the previous frame was a few milliseconds late.
+fn countdown_wake(ends: Instant, now: Instant, visible: bool) -> Instant {
+    let left = ends.saturating_duration_since(now);
+    if !visible || left.is_zero() {
+        return ends;
+    }
+    let whole = left.as_secs() - u64::from(left.subsec_nanos() == 0);
+    ends - Duration::from_secs(whole)
+}
+
+fn wall_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as i64
+}
+
+fn keep_timer(timer: Option<&Timer>) -> KeptTimer {
+    let Some(t) = timer else { return KeptTimer::default() };
+    let at = wall_ms();
+    KeptTimer { total: t.total, left: t.left().as_millis() as i64, at: at / 1000, fraction_ms: (at % 1000) as u16, paused: t.paused.is_some(), focus: t.focus }
+}
+
 impl App {
     pub fn new(run: Run) -> Result<App> {
         let _ = std::fs::create_dir_all(util::data_dir());
@@ -321,6 +346,7 @@ impl App {
             timers: vec![],
             completion_watch: None,
             unsaved: Unsaved::default(),
+            timer_storage: false,
             writer: None,
             write_id: 0,
             lister: wins::Lister::default(),
@@ -398,7 +424,7 @@ impl App {
             }
             a.st.autostart = crate::install::autostart();
         }
-        if first && !run.startup && !run.hands_off && !a.game && !a.protection.background {
+        if first && !run.startup && !run.hands_off && !a.game && !a.st.background_game {
             a.refresh(topic::ALL);
             a.open(What::Settings(Page::Desktop), None, None);
         }
@@ -614,24 +640,18 @@ impl App {
         } else if !stats {
             self.cancel(Tick::Stats);
         }
-        // The second hand: a running timer, or a song that is being looked at.
-        let player = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Player || self.st.cfg.bar.dual() && p.what == What::Quick(Quick::Main));
+        let panel = self.shown.panel.as_ref().map(|p| &p.what);
+        let countdown = self.st.timer.is_some() && !self.game && (matches!(panel, Some(What::Focus | What::Home)) || self.on_bar(Island::Pill) && self.st.pill() == Pill::Timer);
+        let player = matches!(panel, Some(What::Player)) || self.st.cfg.bar.dual() && matches!(panel, Some(What::Quick(Quick::Main)));
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
-        let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
-        if let Some(left) = running {
-            let ms = left.subsec_millis() as u64 + 2;
-            self.after(
-                Tick::Second,
-                if self.game {
-                    left.as_millis().min(86400000) as u64 + 1
-                } else if ms > 990 || left.is_zero() {
-                    1
-                } else {
-                    ms
-                },
-            );
-        } else if player && playing {
-            self.after(Tick::Second, 1000);
+        if !self.game && self.st.cfg.home.media && player && self.st.track.as_ref().is_some_and(|t| t.playing && t.duration > 0. && t.clock != media::Clock::Missing && t.now() < t.duration) {
+            self.after(Tick::Playback, 1000);
+        } else {
+            self.cancel(Tick::Playback);
+        }
+        self.cancel(Tick::Second);
+        if let Some(timer) = self.st.timer.as_ref().filter(|t| t.paused.is_none()) {
+            self.at(Tick::Second, countdown_wake(timer.ends, Instant::now(), countdown));
         }
         // When does what the pill shows run out?
         let now = Instant::now();
@@ -730,9 +750,11 @@ impl App {
             Tick::Second => {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
+                } else if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none()) {
+                    self.dirty |= topic::COUNTDOWN;
                 }
-                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Player | What::Quick(Quick::Main))) { topic::MEDIA } else { 0 };
             }
+            Tick::Playback => self.dirty |= topic::PLAYBACK,
             Tick::Stats => {
                 let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
                     Some(What::Widget(i)) => Some(*i),
@@ -1760,8 +1782,8 @@ impl App {
         let now = Instant::now();
         let game = self.protection.update(cfg.step_aside, self.game, detected, overlay, now);
         let background = cfg.step_aside && cfg.background_quiet && self.st.wins.iter().any(|w| crate::gaming::matches(cfg, &w.exe));
-        if background != self.protection.background {
-            self.protection.background = background;
+        if background != self.st.background_game {
+            self.st.background_game = background;
             if background {
                 self.clear_notices();
             }
@@ -1828,7 +1850,7 @@ impl App {
         self.cancel(Tick::Pill);
     }
     pub fn gaming_quiet(&self) -> bool {
-        self.game || self.protection.background
+        self.game || self.st.background_game
     }
 
     /// Show as much of the bar on each screen as is wanted there.
@@ -2407,22 +2429,41 @@ impl App {
         }
     }
     fn arrived(&mut self) {
-        let kept = file("timer.json");
-        if let Ok(t) = store::load::<KeptTimer>(&kept) {
-            if kept.exists() {
-                let _ = std::fs::remove_file(kept);
-            }
-            if let Some(ms) = t.now(util::now()) {
-                let left = Duration::from_millis(ms as u64);
-                self.st.timer = Some(Timer { total: t.total, ends: Instant::now() + left, paused: t.paused.then_some(left), focus: t.focus });
-            }
+        if !self.run.trial && !self.run.hands_off {
+            self.restore_timer();
         }
         crate::install::refresh();
     }
 
+    fn restore_timer(&mut self) {
+        // Never consume a saved timer on startup. The next state change replaces it.
+        let Ok(t) = store::load::<KeptTimer>(&file("timer.json")) else {
+            self.timer_storage = false;
+            self.say("计时记录无法读取", "已保留原文件，本次计时仅在运行期间有效");
+            return;
+        };
+        self.timer_storage = true;
+        self.st.timer = t.remaining_ms(wall_ms()).map(|ms| {
+            let left = Duration::from_millis(ms as u64);
+            Timer { total: t.total, ends: Instant::now() + left, paused: t.paused.then_some(left), focus: t.focus }
+        });
+        if self.st.timer.is_some() {
+            self.dirty |= topic::TIMER;
+        }
+    }
+
+    pub fn timer_changed(&mut self) {
+        self.cancel(Tick::Second);
+        self.dirty |= topic::TIMER;
+        if self.timer_storage {
+            self.unsaved.timer = true;
+            self.after(Tick::Save, 150);
+        }
+    }
+
     fn timer_done(&mut self) {
         let Some(t) = self.st.timer.take() else { return };
-        self.dirty |= topic::TIMER;
+        self.timer_changed();
         if self.quiet() || crate::gaming::foreground(&self.st.cfg.games, wins::foreground(), &self.st.wins) {
             return;
         }
@@ -2564,6 +2605,7 @@ impl App {
         let own = u.own.then(|| st.own.clone());
         let stash = u.stash.then(|| st.stash.clone());
         let screen = u.screen.then(|| st.screen.clone());
+        let timer = u.timer.then(|| keep_timer(st.timer.as_ref()));
         let dir = util::data_dir();
         let link = self.link.clone();
         self.write_id = self.write_id.wrapping_add(1);
@@ -2584,6 +2626,9 @@ impl App {
             }
             if let Some(x) = screen {
                 ok &= store::save(&dir.join("screen.json"), &x).is_ok();
+            }
+            if let Some(x) = timer {
+                ok &= store::save(&dir.join("timer.json"), &x).is_ok();
             }
             link.send(Msg::Saved(id));
             ok
@@ -2658,6 +2703,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn countdown_wakes_only_at_visible_boundaries() {
+        let start = Instant::now();
+        let ends = start + Duration::from_secs(60);
+        for ms in [0, 1, 2, 8, 12, 300, 999, 1000, 59832, 59999, 60000, 60001] {
+            let now = start + Duration::from_millis(ms);
+            assert_eq!(countdown_wake(ends, now, false), ends);
+            assert_eq!(countdown_wake(ends, now, true), ends.min(start + Duration::from_secs(ms / 1000 + 1)));
+        }
+    }
+
+    #[test]
     fn save_retries_keep_concurrent_edits() {
         let mut flags = Unsaved { config: true, ..Default::default() };
         flags.merge(Unsaved { todos: true, screen: true, ..Default::default() });
@@ -2707,6 +2763,33 @@ mod tests {
         exercise_qq_tray(&mut app);
         exercise_input_menu(&mut app);
         exercise_drag(&mut app);
+        assert!(!app.timer_storage);
+        app.restore_timer();
+        app.act(Act::Focus, app.keyboard());
+        assert!(app.save());
+        app.st.timer = None;
+        app.restore_timer();
+        assert!(app.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none() && !t.left().is_zero()));
+        app.act(Act::TimerPause, app.keyboard());
+        assert!(app.save());
+        let left = app.st.timer.as_ref().unwrap().left().as_millis();
+        app.st.timer = None;
+        app.restore_timer();
+        assert_eq!(app.st.timer.as_ref().unwrap().paused.unwrap().as_millis(), left);
+        app.act(Act::TimerPause, app.keyboard());
+        assert!(app.st.timer.as_ref().unwrap().paused.is_none());
+        app.act(Act::TimerStop, app.keyboard());
+        assert!(app.save());
+        app.restore_timer();
+        assert!(app.st.timer.is_none());
+        app.st.drafts.insert(Field::Todo, TextBox::new("午餐 13:00"));
+        app.submit(Field::Todo);
+        assert_eq!(app.st.todos.last().unwrap().text, "午餐 13:00");
+        assert!(app.st.own.is_empty());
+        app.st.day = app.st.today().add(2);
+        app.st.drafts.insert(Field::Agenda, TextBox::new("Lunch 13:00"));
+        app.submit(Field::Agenda);
+        assert_eq!(app.st.own[0].start, app.st.day.at(780));
         exercise_settings_search(&mut app);
         app.open(What::Settings(Page::Games), None, None);
         app.refresh(topic::ALL);
@@ -2722,9 +2805,14 @@ mod tests {
         app.after(Tick::Reveal, 100);
         app.after(Tick::Indicator, 50);
         app.after(Tick::Lyric, 50);
+        app.st.timer = Some(Timer { total: 60, ends: until, paused: None, focus: true });
+        app.after(Tick::Second, 5);
+        app.after(Tick::Playback, 50);
         app.set_game(true);
         assert!(!app.waiting(Tick::Lyric) && !app.waiting(Tick::Indicator) && app.listening.is_none());
         assert!(app.game && app.quiet() && app.panel().is_none());
+        assert!(!app.waiting(Tick::Playback));
+        assert_eq!(app.timers.iter().find(|x| x.0 == Tick::Second).map(|x| x.1), Some(until));
         assert!(app.st.completion.is_none() && app.completion_watch.is_none());
         assert!(app.st.volume_until.is_none() && app.st.toast.is_none() && app.st.code.is_none());
         assert!(!app.waiting(Tick::Reveal) && !app.waiting(Tick::Switcher));
@@ -2739,19 +2827,21 @@ mod tests {
         app.volume_shown();
         app.st.timer = Some(Timer { total: 1, ends: Instant::now(), paused: None, focus: true });
         app.tick(Tick::Second);
+        assert!(app.unsaved.timer && app.save());
+        app.restore_timer();
         app.settle();
         assert!(app.panel().is_none() && app.shown.menu.is_none() && app.shown.tip.is_none());
         assert!(app.st.timer.is_none() && app.st.toast.is_none() && app.st.volume_until.is_none());
         assert!(app.screens.iter().all(|s| s.is_suspended()));
         assert!(!keys::WIN.load(Relaxed) && !keys::VOLUME.load(Relaxed) && !keys::ALT_TAB.load(Relaxed));
-        app.protection.background = true;
+        app.st.background_game = true;
         app.set_game(false);
         app.settle();
         app.say("background", "test");
         app.volume_shown();
         assert!(!app.game && app.quiet() && app.st.toast.is_none() && app.st.volume_until.is_none());
         assert!(app.screens.iter().all(|s| !s.is_suspended()));
-        app.protection.background = false;
+        app.st.background_game = false;
         app.st.cfg.alerts.do_not_disturb = true;
         app.say("quiet", "test");
         assert!(app.st.toast.is_none());

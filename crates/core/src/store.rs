@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! Things the user keeps: to-dos, own events, screen time. Plain JSON files, written atomically.
 use crate::date::Date;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -68,14 +68,23 @@ pub struct KeptTimer {
     pub left: i64,
     /// That moment, in seconds since 1970.
     pub at: i64,
+    pub fraction_ms: u16,
     pub paused: bool,
     pub focus: bool,
 }
 impl KeptTimer {
     /// Milliseconds left now, if it still runs.
     pub fn now(&self, utc: i64) -> Option<i64> {
-        let gone = if self.paused { 0 } else { (utc - self.at).max(0) * 1000 };
-        Some(self.left - gone).filter(|l| self.total > 0 && *l > 0)
+        self.remaining_ms(utc.saturating_mul(1000))
+    }
+
+    pub fn remaining_ms(&self, utc_ms: i64) -> Option<i64> {
+        if !(1..=86_400).contains(&self.total) || !(1..=self.total * 1000).contains(&self.left) || self.fraction_ms >= 1000 {
+            return None;
+        }
+        let saved = self.at.saturating_mul(1000).saturating_add(i64::from(self.fraction_ms));
+        let gone = if self.paused { 0 } else { utc_ms.saturating_sub(saved).max(0) };
+        Some(self.left - gone).filter(|l| *l > 0)
     }
 }
 
@@ -120,10 +129,24 @@ mod tests {
     use super::*;
     #[test]
     fn a_timer_goes_on() {
-        let t = KeptTimer { total: 600, left: 90_000, at: 1000, paused: false, focus: true };
+        let t = KeptTimer { total: 600, left: 90_000, at: 1000, fraction_ms: 0, paused: false, focus: true };
         assert_eq!((t.now(1002), t.now(990), t.now(1090)), (Some(88_000), Some(90_000), None));
         assert_eq!(KeptTimer { paused: true, ..t }.now(5000), Some(90_000));
         assert_eq!(KeptTimer::default().now(0), None);
+    }
+    #[test]
+    fn kept_timer_uses_subsecond_wall_time_and_accepts_legacy_records() {
+        let mut t: KeptTimer = serde_json::from_str(r#"{"total":60,"left":2400,"at":4}"#).unwrap();
+        assert_eq!(t.remaining_ms(4100), Some(2300));
+        t.fraction_ms = 980;
+        assert_eq!(t.remaining_ms(5020), Some(2360));
+        assert_eq!(t.remaining_ms(7380), None);
+        t.paused = true;
+        assert_eq!(t.remaining_ms(90000), Some(2400));
+        t.left = i64::MAX;
+        assert_eq!(t.remaining_ms(90000), None);
+        t.total = i64::MAX;
+        assert_eq!(t.remaining_ms(i64::MIN), None);
     }
     #[test]
     fn blocked_temp_output_preserves_previous_json() {

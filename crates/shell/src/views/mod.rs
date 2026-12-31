@@ -43,6 +43,8 @@ pub mod topic {
     pub const INPUT: u32 = 1 << 23;
     pub const PLAYERS: u32 = 1 << 24;
     pub const LAYOUT: u32 = 1 << 25;
+    pub const COUNTDOWN: u32 = 1 << 26;
+    pub const PLAYBACK: u32 = 1 << 27;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -78,7 +80,7 @@ pub fn topics(w: &What) -> u32 {
     use smooth_core::config::Island as I;
     use topic::*;
     match w {
-        What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
+        What::Island(I::Pill) => PILL | MEDIA | TIMER | COUNTDOWN | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
         What::Island(I::Status) => INPUT | CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY | TRAY | ICONS,
         What::Island(I::Tray) => TRAY | ICONS | APPS,
         What::Island(I::ShowDesktop) => 0,
@@ -91,17 +93,17 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
         What::Widget(_) => VIEW,
-        What::Home => TIMER | NOTES | ICONS | CLOCK | LISTS | EDIT | VIEW,
+        What::Home => TIMER | COUNTDOWN | NOTES | ICONS | CLOCK | LISTS | EDIT | VIEW,
         What::Calendar => AGENDA | CLOCK | EDIT | VIEW,
-        What::Player => MEDIA | APPS | ICONS | VIEW,
-        What::Focus => TIMER | EDIT | VIEW,
+        What::Player => MEDIA | PLAYBACK | APPS | ICONS | VIEW,
+        What::Focus => TIMER | COUNTDOWN | EDIT | VIEW,
         What::Todos => LISTS | EDIT | VIEW,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Switcher => VIEW | ICONS | EDIT,
-        What::Quick(_) => SOUND | NET | POWER | TRAY | APPS | ICONS | VIEW | EDIT | TIMER | MEDIA,
+        What::Quick(_) => PLAYBACK | SOUND | NET | POWER | TRAY | APPS | ICONS | VIEW | EDIT | TIMER | MEDIA,
         What::Weather => WEATHER,
         What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA,
         What::Carried(_) => APPS | ICONS,
@@ -161,6 +163,7 @@ pub fn key(st: &State, w: &What) -> Key {
         ),
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
+        What::Calendar => ("calendar".into(), st.day.days().to_string()),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
         What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
@@ -264,6 +267,7 @@ pub fn body(ui: &mut Ui, w: &What) {
     match w {
         What::Menu(Menu::Input) => menu::input_body(ui),
         What::Home => home::body(ui, None),
+        What::Calendar => home::agenda(ui),
         What::Todos => home::body(ui, Some(Tab::Todo)),
         What::Start => start::body(ui),
         What::Clips => clips::body(ui),
@@ -286,6 +290,11 @@ mod tests {
         assert_eq!(topics(&What::Home) & (MEDIA | AGENDA), 0);
         assert_ne!(topics(&What::Calendar) & AGENDA, 0);
         assert_ne!(topics(&What::Player) & MEDIA, 0);
+        use smooth_core::config::Island;
+        assert_eq!(topics(&What::Island(Island::Workspace)) & (PLAYBACK | COUNTDOWN), 0);
+        assert_eq!(topics(&What::Island(Island::Pill)) & PLAYBACK, 0);
+        assert_ne!(topics(&What::Focus) & COUNTDOWN, 0);
+        assert_ne!(topics(&What::Player) & PLAYBACK, 0);
     }
     #[test]
     fn only_the_list_changes_under_the_same_chrome() {
@@ -300,6 +309,8 @@ mod tests {
         st.month = false;
         assert_eq!(change(&calendar, &key(&st, &What::Calendar)), Change::InPlace);
         assert_eq!(change(&key(&st, &What::Settings(Page::General)), &key(&st, &What::Settings(Page::Look))), Change::Content);
+        st.day = st.day.add(1);
+        assert_eq!(change(&calendar, &key(&st, &What::Calendar)), Change::Content);
         let clips = key(&st, &What::Clips);
         st.sort = smooth_core::stash::Sort::Pictures;
         assert_eq!(change(&clips, &key(&st, &What::Clips)), Change::Content);

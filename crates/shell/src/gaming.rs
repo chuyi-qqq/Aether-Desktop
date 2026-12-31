@@ -73,7 +73,6 @@ pub fn busy_at_launch() -> bool {
 pub struct Protection {
     // A brief foreground change (e.g. an overlay or an exclusive mode reset) must not flash the dock.
     returning: Option<Instant>,
-    pub background: bool,
 }
 impl Protection {
     pub fn update(&mut self, enabled: bool, active: bool, detected: bool, shell: bool, now: Instant) -> bool {

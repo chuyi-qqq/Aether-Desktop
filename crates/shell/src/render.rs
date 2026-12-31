@@ -776,6 +776,9 @@ mod control_tests {
                     "power" => What::Quick(Quick::Power),
                     _ => pick(&mut st, name).unwrap().remove(0),
                 };
+                if matches!(name, "month" | "week") {
+                    st.own = (0..9).map(|i| OwnEvent { title: i.to_string(), start: st.day.at(600 + i) }).collect();
+                }
                 if name == "search" {
                     st.results = vec![st.results[0].clone(); 7];
                     st.selected = 6;
@@ -798,6 +801,7 @@ mod control_tests {
                             let days = spots.iter().filter(|s| matches!(s.act, Act::Day(_))).count();
                             assert!(days >= 7 && (name != "week" || days < 14));
                             assert!(spots.iter().any(|s| matches!(s.act, Act::Field(Field::Agenda))));
+                            assert!(ui.out.body.is_some_and(|(a, total)| total >= 360. && a.h >= 39. && a.h <= 161.));
                             assert!(!spots.iter().any(|s| matches!(s.act, Act::Media(_) | Act::Tab(_) | Act::Timer(_) | Act::TimerPause)));
                         }
                         "player" => {
@@ -826,6 +830,9 @@ mod control_tests {
                             views::body(&mut body, &v);
                             for spot in &body.out.spots {
                                 check(spot.r, a.w, total);
+                            }
+                            if matches!(name, "month" | "week") {
+                                assert_eq!(body.out.spots.iter().filter(|s| matches!(s.act, Act::EventDelete(_))).count(), 9);
                             }
                             if name == "search" {
                                 assert_eq!(body.out.spots.iter().filter(|s| matches!(s.act, Act::Result(_)) && s.r.h >= 40.).count(), 7);
@@ -906,7 +913,9 @@ mod control_tests {
             t.at = Instant::now();
             let w = What::Island(Island::Pill);
             let (width, height) = views::size(&st, &gfx.shared, ctx, &w);
-            for playing in [true, false] {
+            for (playing, quiet) in [(true, false), (false, false), (true, true), (true, false)] {
+                st.look.animations = true;
+                st.background_game = quiet;
                 st.track.as_mut().unwrap().playing = playing;
                 assert!(matches!(st.pill(), Pill::Media));
                 assert_eq!(views::size(&st, &gfx.shared, ctx, &w), (width, height));
@@ -917,7 +926,10 @@ mod control_tests {
                     assert!(matches!(hit(width / 2.), Act::Toggle(What::Player)));
                     let play = ui.out.spots.iter().find(|s| matches!(s.act, Act::Media(os::media::Cmd::Toggle))).unwrap();
                     assert!(matches!(hit(play.r.cx()), Act::Media(os::media::Cmd::Toggle)));
-                    assert_eq!(ui.out.wave.is_some(), playing);
+                    assert_eq!(ui.out.wave.is_some(), playing && !quiet);
+                    if quiet {
+                        assert!(ui.out.marquee.is_none() && ui.out.sweep.is_none());
+                    }
                 })
                 .unwrap();
             }

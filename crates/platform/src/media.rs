@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! What is playing, from whichever app plays it.
 use crate::image::{self, Pixels};
 use crate::Post;
@@ -38,18 +38,18 @@ pub struct Track {
     pub can_next: bool,
     pub can_prev: bool,
     pub can_seek: bool,
-    /// How many apps offer something to play.
+    /// How many sessions offer something to play.
     pub sources: usize,
 }
 impl Track {
     fn at_time(&self, at: Instant) -> f64 {
         let p = self.position + if self.playing { at.saturating_duration_since(self.at).as_secs_f64() * self.rate } else { 0. };
-        if self.duration > 0. {
-            p.min(self.duration)
-        } else if self.clock != Clock::Missing {
-            p
-        } else {
+        if self.clock == Clock::Missing {
             0.
+        } else if self.duration > 0. {
+            p.min(self.duration)
+        } else {
+            p
         }
     }
     pub fn now(&self) -> f64 {
@@ -69,12 +69,35 @@ impl Track {
             }
             self.position = 0.;
         } else if old.clock != Clock::Missing && self.artist == old.artist {
+            // A reported zero after a real position may be a seek to the start.
+            if self.duration > 0. && old.clock == Clock::System {
+                return;
+            }
             self.position = old.at_time(event);
         } else {
             return;
         }
         self.clock = Clock::Estimated;
         self.at = event;
+    }
+
+    // Adjacent active-output observations bound the change to one polling interval.
+    // Keep 'at' at probe time so sleep, interruption and missing titles break continuity.
+    fn follow_output(&mut self, previous: Option<&Track>) {
+        let Some(old) = previous else { return };
+        let named = |t: &Track| t.fallback && t.playing && !t.title.is_empty() && t.title != "网易云音乐" && !t.artist.is_empty();
+        if self.app != old.app || !named(self) || !named(old) {
+            return;
+        }
+        let Some(gap) = self.at.checked_duration_since(old.at).filter(|d| *d <= Duration::from_millis(2500)) else { return };
+        if self.title != old.title {
+            self.position = gap.as_secs_f64() / 2.;
+        } else if self.artist == old.artist && old.clock == Clock::Estimated {
+            self.position = old.at_time(self.at);
+        } else {
+            return;
+        }
+        self.clock = Clock::Estimated;
     }
 }
 impl PartialEq for Track {
@@ -213,7 +236,7 @@ fn cover(r: &IRandomAccessStreamReference) -> Option<Pixels> {
 
 struct Watch {
     session: Session,
-    tokens: [i64; 3],
+    tokens: [Option<i64>; 3],
 }
 impl Watch {
     fn new(session: Session, tx: &Sender<Cmd>) -> Result<Watch> {
@@ -225,20 +248,30 @@ impl Watch {
             }
         };
         let (a, b, c) = (send(Cmd::Song), send(Cmd::Changed), send(Cmd::Changed));
-        let tokens = [
-            session.MediaPropertiesChanged(&TypedEventHandler::new(move |_, _| a()))?,
-            session.PlaybackInfoChanged(&TypedEventHandler::new(move |_, _| b()))?,
-            session.TimelinePropertiesChanged(&TypedEventHandler::new(move |_, _| c()))?,
-        ];
-        Ok(Watch { session, tokens })
+        let mut w = Watch { session, tokens: [None; 3] };
+        w.tokens[0] = Some(w.session.MediaPropertiesChanged(&TypedEventHandler::new(move |_, _| a()))?);
+        w.tokens[1] = Some(w.session.PlaybackInfoChanged(&TypedEventHandler::new(move |_, _| b()))?);
+        w.tokens[2] = Some(w.session.TimelinePropertiesChanged(&TypedEventHandler::new(move |_, _| c()))?);
+        Ok(w)
     }
 }
 impl Drop for Watch {
     fn drop(&mut self) {
-        let _ = self.session.RemoveMediaPropertiesChanged(self.tokens[0]);
-        let _ = self.session.RemovePlaybackInfoChanged(self.tokens[1]);
-        let _ = self.session.RemoveTimelinePropertiesChanged(self.tokens[2]);
+        if let Some(token) = self.tokens[0] {
+            let _ = self.session.RemoveMediaPropertiesChanged(token);
+        }
+        if let Some(token) = self.tokens[1] {
+            let _ = self.session.RemovePlaybackInfoChanged(token);
+        }
+        if let Some(token) = self.tokens[2] {
+            let _ = self.session.RemoveTimelinePropertiesChanged(token);
+        }
     }
+}
+
+// A duration alone does not prove that NetEase exports a working playhead.
+fn usable_position(app: &str, raw: f64, duration: f64) -> bool {
+    raw >= 0. && (duration == 0. || raw <= duration) && (raw > 0. || duration > 0. && !cloud(app))
 }
 
 fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), sources: usize) -> Result<Track> {
@@ -254,7 +287,9 @@ fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), sources: usiz
     let end = clock(t.as_ref().and_then(|p| p.EndTime().ok()));
     let raw = clock(pos) - start;
     let duration = if pos.is_some() { (if end > start { end } else { max } - start).max(0.) } else { 0. };
-    let valid = pos.is_some() && raw >= 0. && (duration > 0. && raw <= duration || duration == 0. && raw > 0.);
+    let app = s.SourceAppUserModelId()?.to_string();
+    let valid = pos.is_some() && usable_position(&app, raw, duration);
+    let bounded = pos.is_some() && duration > 0. && (0.0..=duration).contains(&raw);
     let rate = i.PlaybackRate().and_then(|r| r.Value()).ok().filter(|r| r.is_finite() && (0.1..=8.).contains(r)).unwrap_or(1.);
     let stamp = t.as_ref().and_then(|p| p.LastUpdatedTime().ok()).map_or(0., |v| v.UniversalTime as f64 / TICKS - 11_644_473_600.0);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
@@ -262,19 +297,19 @@ fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), sources: usiz
     Ok(Track {
         clock: if valid { Clock::System } else { Clock::Missing },
         rate,
-        app: s.SourceAppUserModelId()?.to_string(),
+        app,
         title: song.0.clone(),
         artist: song.1.clone(),
         cover: song.2.clone(),
         playing,
         position: if valid { raw + age } else { 0. },
-        duration: if valid { duration } else { 0. },
+        duration: if bounded { duration } else { 0. },
         at: Instant::now(),
         can_toggle: c.IsPlayPauseToggleEnabled().unwrap_or(false) || if playing { c.IsPauseEnabled().unwrap_or(false) } else { c.IsPlayEnabled().unwrap_or(false) },
         fallback: false,
         can_next: c.IsNextEnabled().unwrap_or(false),
         can_prev: c.IsPreviousEnabled().unwrap_or(false),
-        can_seek: c.IsPlaybackPositionEnabled().unwrap_or(false) && valid && duration > 0. && start == 0.,
+        can_seek: c.IsPlaybackPositionEnabled().unwrap_or(false) && bounded && start == 0.,
         sources,
     })
 }
@@ -353,10 +388,14 @@ fn playing(s: &Session) -> bool {
 fn name(s: &Session) -> String {
     s.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default()
 }
-fn pick(all: &[Session], picked: &mut Option<String>, current: Option<Session>) -> Option<Session> {
-    if let Some(id) = picked.as_ref() {
-        if let Some(session) = all.iter().find(|s| name(s) == *id) {
-            return Some(session.clone());
+fn cycle_session<'a, T: PartialEq>(all: &'a [T], current: Option<&T>) -> Option<&'a T> {
+    let next = current.and_then(|active| all.iter().position(|s| s == active)).map_or(0, |i| i + 1);
+    all.get(next).or_else(|| all.first())
+}
+fn pick(all: &[Session], picked: &mut Option<Session>, current: Option<Session>) -> Option<Session> {
+    if let Some(s) = picked.as_ref() {
+        if all.contains(s) {
+            return Some(s.clone());
         }
         *picked = None;
     }
@@ -393,7 +432,7 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
         let mut probed = None::<Instant>;
         let mut reset = None::<Instant>;
         let mut watch: Option<Watch> = None;
-        let mut picked: Option<String> = None;
+        let mut picked: Option<Session> = None;
         let mut song = (String::new(), String::new(), None);
         let mut last: Option<Track> = None;
         let mut cmd = Cmd::Sessions;
@@ -464,8 +503,7 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
             }
 
             if cmd == Cmd::Other && all.len() > 1 {
-                let at = watch.as_ref().and_then(|w| all.iter().position(|s| name(s) == name(&w.session))).unwrap_or(0);
-                picked = Some(name(&all[(at + 1) % all.len()]));
+                picked = cycle_session(&all, watch.as_ref().map(|w| &w.session)).cloned();
             }
             if matches!(cmd, Cmd::Sessions | Cmd::Other | Cmd::Refresh | Cmd::Changed | Cmd::Players) || watch.is_none() {
                 let chosen = pick(&all, &mut picked, manager.as_ref().and_then(|m| m.GetCurrentSession().ok()));
@@ -520,7 +558,11 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
             let prefer = now.as_ref().is_none_or(|t| !t.playing && picked.is_none() && !cloud(&t.app));
             if prefer {
                 if probed.is_none_or(|t| t.elapsed() >= Duration::from_millis(1400)) {
-                    fallback = cloud_fallback();
+                    let mut next = cloud_fallback();
+                    if let Some(t) = &mut next {
+                        t.follow_output(fallback.as_ref());
+                    }
+                    fallback = next;
                     probed = Some(Instant::now());
                 }
                 if fallback.is_some() {
@@ -636,6 +678,27 @@ mod tests {
         panic!("No timed song transition observed within probe window")
     }
     #[test]
+    fn another_player_selects_the_session_not_its_app() {
+        let sessions = [("browser", 1), ("browser", 2), ("other", 3)];
+        for (i, current) in sessions.iter().enumerate() {
+            assert_eq!(cycle_session(&sessions, Some(current)), Some(&sessions[(i + 1) % sessions.len()]));
+        }
+        assert_eq!(cycle_session(&sessions, Some(&("closed", 0))), sessions.first());
+        assert_eq!(cycle_session::<u8>(&[], None), None);
+    }
+
+    #[test]
+    fn zero_timeline_is_not_a_cloud_clock() {
+        assert!(!usable_position("CloudMusic", 0., 0.));
+        assert!(!usable_position("CloudMusic", 0., 300.));
+        assert!(usable_position("CloudMusic", 12., 300.));
+        assert!(usable_position("CloudMusic", 12., 0.));
+        assert!(usable_position("browser", 0., 300.));
+        assert!(!usable_position("browser", -1., 300.));
+        assert!(!usable_position("browser", 301., 300.));
+    }
+
+    #[test]
     fn track_clock() {
         let at = Instant::now();
         let song = Track {
@@ -656,6 +719,32 @@ mod tests {
             can_seek: false,
             sources: 1,
         };
+        let zero = Track { duration: 300., ..song.clone() };
+        assert_eq!(zero.at_time(at + Duration::from_secs(9)), 0.);
+        let prior = Track { clock: Clock::System, position: 87., ..zero.clone() };
+        let mut reset = zero.clone();
+        reset.follow(Some(&prior), at, false);
+        assert_eq!(reset.clock, Clock::Missing);
+        let first = Track { fallback: true, ..song.clone() };
+        let second = Track { title: "b".into(), at: at + Duration::from_millis(1500), ..first.clone() };
+        for last in [
+            None,
+            Some(Track { title: "网易云音乐".into(), ..first.clone() }),
+            Some(Track { playing: false, ..first.clone() }),
+            Some(Track { app: "different".into(), ..first.clone() }),
+            Some(Track { at: at - Duration::from_secs(20), ..first.clone() }),
+        ] {
+            let mut sample = second.clone();
+            sample.follow_output(last.as_ref());
+            assert_eq!(sample.clock, Clock::Missing);
+        }
+        let mut observed = second;
+        observed.follow_output(Some(&first));
+        assert_eq!(observed.clock, Clock::Estimated);
+        assert_eq!(observed.position, 0.75);
+        let mut later = Track { clock: Clock::Missing, position: 0., at: at + Duration::from_secs(3), ..observed.clone() };
+        later.follow_output(Some(&observed));
+        assert_eq!(later.position, 2.25);
         let mut next = song.clone();
         next.follow(Some(&song), at, true);
         assert_eq!(next.clock, Clock::Missing);

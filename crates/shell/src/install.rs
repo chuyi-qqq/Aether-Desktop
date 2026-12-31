@@ -339,8 +339,20 @@ mod tests {
             if read() != Some(startup_command(current)) {
                 return Err(wrong("downgrade"));
             }
-            let next = Path::new(r"E:\App\v0.5.0-preview.2\体验版\Aether.exe");
+            let previous = Path::new(r"E:\App\v0.5.0-preview.2\体验版\Aether.exe");
+            migrate(previous, read, write)?;
+            if read() != Some(startup_command(previous)) {
+                return Err(wrong("intermediate preview upgrade"));
+            }
+            let prior = Path::new(r"E:\App\v0.5.0-preview.3\体验版\Aether.exe");
+            migrate(prior, read, write)?;
+            if read() != Some(startup_command(prior)) {
+                return Err(wrong("preview.3 migration"));
+            }
+            let next = Path::new(r"E:\App\v0.5.0-preview.4\体验版\Aether.exe");
             migrate(next, read, write)?;
+            migrate(prior, read, write)?;
+            migrate(previous, read, write)?;
             migrate(current, read, write)?;
             if read() != Some(startup_command(next)) {
                 return Err(wrong("preview upgrade or rollback"));

@@ -382,6 +382,7 @@ pub enum Pill {
 pub struct State {
     pub cfg: Config,
     pub look: os::util::SystemLook,
+    pub background_game: bool,
     pub pal: Palette,
     /// Taken from the wallpaper.
     pub accent: Color,
@@ -540,6 +541,7 @@ impl State {
             track: None,
             players: vec![],
             cover: None,
+            background_game: false,
             levels: Default::default(),
             sound: Default::default(),
             mixer: false,
@@ -722,17 +724,35 @@ impl State {
         let own = self.own.iter().filter(|e| minutes(e.start) != 0).map(|e| (e.start, e.title.as_str()));
         events.chain(own).filter(|e| (self.now - 300..=self.now + 3600).contains(&e.0)).min_by_key(|e| e.0)
     }
-    /// Events of one day, own ones included, in order: start, end, title, place, index of an own event.
-    pub fn agenda(&self, day: Date) -> Vec<(i64, i64, String, String, Option<usize>)> {
+    // Count the date markers in one pass, without cloning or sorting any titles.
+    pub fn agenda_dots(&self, first: Date, days: usize) -> [u8; 42] {
+        let mut dots = [0u8; 42];
+        let base = first.at(0);
+        let limit = days.min(dots.len());
+        let index = |t: i64| t.saturating_sub(base).div_euclid(86400).clamp(-1, limit as i64);
+        let events = self.events.iter().map(|e| (e.start, e.end.saturating_sub(1).max(e.start)));
+        for (a, b) in events.chain(self.own.iter().map(|e| (e.start, e.start))) {
+            let start = index(a).max(0) as usize;
+            let end = ((index(b) + 1) as usize).min(limit);
+            for dot in &mut dots[start..end] {
+                *dot = (*dot + 1).min(3);
+            }
+        }
+        dots
+    }
+    pub fn agenda_items(&self, day: Date) -> impl Iterator<Item = (i64, i64, &str, &str, Option<usize>)> {
         let (a, b) = (day.at(0), day.add(1).at(0));
-        let mut v: Vec<_> = self
+        let events = self
             .events
             .iter()
-            .filter(|e| e.start < b && e.end.max(e.start + 1) > a)
-            .map(|e| (if e.all_day { a } else { e.start }, if e.all_day { b } else { e.end }, e.title.clone(), e.place.clone(), None))
-            .collect();
-        v.extend(self.own.iter().enumerate().filter(|(_, e)| e.start >= a && e.start < b).map(|(i, e)| (e.start, e.start, e.title.clone(), String::new(), Some(i))));
-        v.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)));
+            .filter(move |e| e.start < b && (e.end > a || e.start >= a))
+            .map(move |e| (if e.all_day { a } else { e.start }, if e.all_day { b } else { e.end }, e.title.as_str(), e.place.as_str(), None));
+        let own = self.own.iter().enumerate().filter(move |(_, e)| e.start >= a && e.start < b).map(|(i, e)| (e.start, e.start, e.title.as_str(), "", Some(i)));
+        events.chain(own)
+    }
+    pub fn agenda(&self, day: Date) -> Vec<(i64, i64, &str, &str, Option<usize>)> {
+        let mut v: Vec<_> = self.agenda_items(day).collect();
+        v.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(b.2)));
         v
     }
     pub fn unread(&self) -> usize {
@@ -794,6 +814,25 @@ mod tests {
         // With a single bar nothing may go missing.
         st.cfg.bar.all_screens = false;
         assert_eq!(shown(&st, 1), "pin0 a2 b1");
+    }
+    #[test]
+    fn calendar_dots_match_sorted_rows_across_month_boundary() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let d = Date::new(2026, 12, 28);
+        for (a, b) in [(-2, 0), (-3, 2), (0, 1), (3, 3), (4, 7), (5, 99), (41, 43), (42, 44)] {
+            st.events.push(Event { title: "Event".into(), place: String::new(), start: d.add(a).at(0), end: d.add(b).at(0), all_day: a != b });
+        }
+        for n in 0..10 {
+            st.own.push(OwnEvent { title: n.to_string(), start: d.add(5).at(600 - n) });
+        }
+        for len in [7, 35, 42] {
+            for (i, n) in st.agenda_dots(d, len).into_iter().enumerate() {
+                assert_eq!(n as usize, if i < len { st.agenda(d.add(i as i64)).len().min(3) } else { 0 });
+            }
+        }
+        let rows = st.agenda(d.add(5));
+        assert_eq!(rows.len(), 12);
+        assert_eq!(rows.last().unwrap().4, Some(0));
     }
     #[test]
     fn a_holiday_lasts_all_day() {
