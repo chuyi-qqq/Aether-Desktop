@@ -5,7 +5,7 @@ use crate::state::*;
 use crate::ui::*;
 use crate::{layout, views};
 use smooth_compose::{Bitmap, Gfx, Painter};
-use smooth_core::color::{rgb, Color, Palette};
+use smooth_core::color::{rgb, Color};
 use smooth_core::config::{Config, Island};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
@@ -38,6 +38,15 @@ pub fn run(args: &[String]) -> Result<()> {
         gfx.shared.set_locale(smooth_core::i18n::tag());
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
+        if let Some(style) = val("finish") {
+            use smooth_core::config::Finish;
+            st.cfg.look.finish = match style {
+                "classic" => Finish::Classic,
+                "sunset" => Finish::Sunset,
+                _ => Finish::Aurora,
+            };
+            st.pal = st.cfg.look.palette(st.pal.dark, st.accent);
+        }
         if args.first().is_some_and(|name| name == "desktop") {
             st.code = None;
             st.weather = None;
@@ -59,7 +68,7 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         if has("dual") {
             st.cfg.preset(smooth_core::config::Desktop::Dawn);
-            st.pal = Palette::new(false, st.accent, st.cfg.look.tint);
+            st.pal = st.cfg.look.palette(false, st.accent);
             if !has("playing") {
                 st.track = None;
             }
@@ -181,7 +190,25 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Home
         }
         "start" => What::Start,
+        "tools" | "tools-rate" | "tools-day" | "tools-interval" | "tools-colour" | "tools-invalid" => {
+            let query = match name {
+                "tools-rate" => "100 Mbps → MB/s",
+                "tools-day" => "2028-01-31 + 1 month",
+                "tools-interval" => "2027-01-01 → 2027-02-01",
+                "tools-colour" => "#5683FF",
+                "tools-invalid" => "5 kg → m",
+                _ => "",
+            };
+            st.quick_tools = true;
+            st.drafts.insert(Field::Search, TextBox::new(query));
+            st.field = Some(Field::Search);
+            st.selected = 0;
+            st.results = crate::search::results(st, query);
+            What::Start
+        }
         "search" => {
+            st.quick_tools = false;
+            st.selected = 0;
             st.drafts.insert(Field::Search, TextBox::new("no"));
             st.field = Some(Field::Search);
             st.results = crate::search::results(st, "no");
@@ -561,6 +588,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 /// A made-up day, so that every view has something to show.
 pub(crate) fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
+    cfg.look.theme = if dark { smooth_core::config::Theme::Dark } else { smooth_core::config::Theme::Light };
     cfg.general.name = "Ada".into();
     cfg.bar.order = smooth_core::config::Bar::default().order;
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
@@ -591,7 +619,7 @@ pub(crate) fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> Sta
         }
         st.wallpaper = Some(Bitmap::new(p.w, p.h, p.bgra));
     }
-    st.pal = Palette::new(dark, st.accent, st.cfg.look.tint);
+    st.pal = st.cfg.look.palette(dark, st.accent);
     let app = |id: &str, name: &str, t: &str| os::apps::App { id: id.into(), name: name.into(), target: t.into(), ..Default::default() };
     st.apps = vec![
         app("Microsoft.Windows.Explorer", "Explorer", ""),
@@ -790,6 +818,12 @@ mod control_tests {
             for name in [
                 "start",
                 "search",
+                "tools",
+                "tools-rate",
+                "tools-day",
+                "tools-interval",
+                "tools-colour",
+                "tools-invalid",
                 "month",
                 "week",
                 "player",
@@ -849,6 +883,22 @@ mod control_tests {
                     let spots = &ui.out.spots;
                     match name {
                         "search" => assert!(ui.out.body.is_some()),
+                        "tools" => assert_eq!(spots.iter().filter(|s| matches!(s.act, Act::QuickTools(Some(_)))).count(), 6),
+                        name if name.starts_with("tools-") => {
+                            let copies = spots.iter().filter(|s| matches!(s.act, Act::Result(_))).count();
+                            assert_eq!(
+                                copies,
+                                match name {
+                                    "tools-invalid" => 0,
+                                    "tools-colour" => 3,
+                                    _ => 1,
+                                }
+                            );
+                            assert_eq!(spots.iter().any(|s| matches!(s.act, Act::Day(_))), matches!(name, "tools-interval" | "tools-day"));
+                            for spot in spots {
+                                assert_eq!(spots.iter().filter(|s| s.r.contains(spot.r.cx(), spot.r.cy())).count(), 1);
+                            }
+                        }
                         "month" | "week" => {
                             let days = spots.iter().filter(|s| matches!(s.act, Act::Day(_))).count();
                             assert!(days >= 7 && (name != "week" || days < 14));
@@ -934,6 +984,17 @@ mod control_tests {
         {
             let ctx = Ctx { tools: true, apps: 4, monitor: 1, w: 1366., h: 768. };
             let mut st = demo(true, None, None);
+            st.selected = 0;
+            st.drafts.insert(Field::Search, TextBox::new("2+2"));
+            st.results = crate::search::results(&st, "2+2");
+            assert!(matches!(&st.results[0].act, Act::Copy(v) if v == "4"));
+            gfx.offscreen(670, 320, 1., |p| {
+                let mut ui = Ui::new(p, &st, ctx);
+                views::draw(&mut ui, &What::Start);
+                let primary = ui.out.spots.iter().find(|s| matches!(s.act, Act::Result(0))).unwrap();
+                assert_eq!(primary.label, smooth_core::i18n::tr("Copy"), "calculator action label");
+            })
+            .unwrap();
             let start = Instant::now();
             for (q, page) in [
                 ("媒体中心", Some(Page::Home)),
@@ -1090,6 +1151,12 @@ mod control_tests {
                     "pill-next",
                     "pill-music",
                     "search",
+                    "tools",
+                    "tools-rate",
+                    "tools-day",
+                    "tools-interval",
+                    "tools-colour",
+                    "tools-invalid",
                     "clips",
                     "shot",
                     "pill-shot",
@@ -1099,7 +1166,7 @@ mod control_tests {
                         cases[idx].clone()
                     } else {
                         let name = states[idx - cases.len()];
-                        if name.starts_with("pill-") || name.starts_with("focus") || name.starts_with("todos") || name == "month" || name == "notes" || name == "search" {
+                        if name.starts_with("tools") || name.starts_with("pill-") || name.starts_with("focus") || name.starts_with("todos") || name == "month" || name == "notes" || name == "search" {
                             st = demo(dark, None, None);
                             st.cfg.home.notifications = true;
                         }

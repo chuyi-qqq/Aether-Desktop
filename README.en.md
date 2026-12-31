@@ -10,16 +10,16 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.6/Aether-Desktop-v0.5.0-preview.6-Windows-x64.zip"><strong>Download for Windows ↓</strong></a>　·
-  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/tag/v0.5.0-preview.6">v0.5.0-preview.6 pre-release</a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.8/Aether-Desktop-v0.5.0-preview.8-Windows-x64.zip"><strong>Download for Windows ↓</strong></a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/tag/v0.5.0-preview.8">v0.5.0-preview.8 pre-release</a>　·
   <a href="#quick-start">Quick start</a>　·
   <a href="#upgrading-from-an-earlier-version">Upgrading</a>　·
   <a href="https://github.com/chuyi-qqq/Aether-Desktop/issues">Report an issue</a>
 </p>
 
-**v0.5.0-preview.6**　Start a focus session from a to-do, add five minutes even while paused, then finish the task, start another round or take a short break. You can also filter pending tasks and undo the last deletion for 12 seconds.
+**v0.5.0-preview.8 pre-release**　Click the clock for a landscape calendar or type `=` in Start for Quick tools. In Settings, open 桌面美化 → 颜色与动效 → Glass style to switch between Aurora, Sunset and Classic.
 
-![Preview Dock with two lyric lines and a WeType input indicator](docs/images/dock-050.png)
+![Preview Dock with two lyric lines and a WeType input indicator](docs/images/dock-058.png)
 
 [Release notes](RELEASE.md)　·　[Tests and limitations in Chinese](VALIDATION.md)
 
@@ -27,9 +27,9 @@
 
 Pin your favorite apps, switch windows, and keep playback controls and performance graphs within reach. When a game takes focus, game protection hides Aether, silences its alerts and hands keyboard shortcuts back to Windows.
 
-<img src="docs/images/calendar-052.png" width="43%" alt="Clock opens a calendar and agenda"> <img src="docs/images/player-052.png" width="46%" alt="Media title opens playback controls">
+<img src="docs/images/calendar-058-en.png" width="43%" alt="Aurora calendar and agenda in light mode"> <img src="docs/images/quick-058-en.png" width="44%" alt="Sunset Quick Settings in dark mode">
 
-*Calendar and player images use preview.2. Dock and input examples use preview.1. Other images show 0.4.7. All examples use demo data. Some controls are in Chinese.*
+*The Dock, calendar, Quick Settings and Quick tools images show preview.8. Other illustrations show earlier versions. All examples use demo data. Some controls are in Chinese.*
 
 | Panel | What you can do |
 | --- | --- |
@@ -41,6 +41,12 @@ Pin your favorite apps, switch windows, and keep playback controls and performan
 | **Quick Settings** | Check Wi-Fi and Bluetooth devices, switch audio outputs and adjust volume or brightness on supported displays. |
 | **Windows and tray** | Use <kbd>Alt</kbd> + <kbd>Tab</kbd> to preview windows and type to filter them. Pin frequently used background apps to the tray. |
 | **Performance** | Follow recent CPU, memory and GPU activity. Select the graphs to request the Performance page in Argus. |
+
+## Quick tools in Start
+
+Choose **Quick tools** or type `=` and pick an editable example. Try `100 Mbps to MB/s` for 12.5 MB/s, `today + 30 days` to jump to the result in Calendar or `#5683FF` to preview a colour and copy its HEX, RGB or HSL value. Quick tools works offline and keeps web and file results out of your calculations.
+
+<img src="docs/images/tools-058-en.png" width="620" alt="Editable examples for conversions, dates, colours and arithmetic">
 
 ## Focus on a task
 
@@ -68,8 +74,8 @@ Open **Desktop → Layout** (桌面美化 → 布局) to choose a preset, alignm
 
 ## Quick start
 
-1. Download the [Windows x64 ZIP](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.6/Aether-Desktop-v0.5.0-preview.6-Windows-x64.zip) and extract it to a writable folder. If you already use Aether, read the [upgrade instructions](#upgrading-from-an-earlier-version) first.
-2. Quit any other copy of Aether. Open PowerShell in the `v0.5.0-preview.6\体验版` folder and try it alongside the Windows taskbar. This mode leaves system shortcuts alone.
+1. Download the [Windows x64 ZIP](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.8/Aether-Desktop-v0.5.0-preview.8-Windows-x64.zip) and extract it to a writable folder. If you already use Aether, read the [upgrade instructions](#upgrading-from-an-earlier-version) first.
+2. Quit any other copy of Aether. Open PowerShell in the `v0.5.0-preview.8\体验版` folder and try it alongside the Windows taskbar. This mode leaves system shortcuts alone.
 
    ```powershell
    .\Aether.exe --try
@@ -80,13 +86,13 @@ Open **Desktop → Layout** (桌面美化 → 布局) to choose a preset, alignm
 ### Upgrading from an earlier version
 
 > [!IMPORTANT]
-> **Before moving or deleting an older copy**, release any folder, drive or This PC associations it owns. Turn them off in that version's settings, or run `.\Aether.exe --restore-folders` from its original directory. Quit the old copy, back up `AetherData`, and place a copy of that folder next to the new executable. Version 0.5.0-preview.6 leaves associations owned by other paths untouched.
+> **Before moving or deleting an older copy**, release any folder, drive or This PC associations it owns. Turn them off in that version's settings, or run `.\Aether.exe --restore-folders` from its original directory. Quit the old copy, back up `AetherData`, and place a copy of that folder next to the new executable. Version 0.5.0-preview.8 leaves associations owned by other paths untouched.
 
 An enabled startup entry follows a normal upgrade when the old and new version folders share a parent and each contains `体验版\Aether.exe`. Keep this directory structure when extracting. For a flat installation, turn off startup in the old copy first, then enable it in the new one. Aether respects Windows startup restrictions.
 
 ### File and task managers
 
-- **[Arke](https://github.com/Koimsurai/Arke)** — Aether 0.5.0-preview.6 offers a launch preference and a read-only status check. Windows or Arke handles folders and <kbd>Win</kbd> + <kbd>E</kbd>. Turning off “Prefer Arke” in Aether leaves Arke's own system registrations in place.
+- **[Arke](https://github.com/Koimsurai/Arke)** — Aether 0.5.0-preview.8 offers a launch preference and a read-only status check. Windows or Arke handles folders and <kbd>Win</kbd> + <kbd>E</kbd>. Turning off “Prefer Arke” in Aether leaves Arke's own system registrations in place.
 - **[Argus](https://github.com/Ray-lea/Argus)** — Open the task manager or its Performance page from the Dock. Handling <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Esc</kbd> is a separate option.
 
 Both tools are optional and update independently. If Aether cannot find an installed copy or start its process, it asks Windows to open the corresponding tool. Windows may still route that request to another registered app.

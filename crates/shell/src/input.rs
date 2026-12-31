@@ -34,8 +34,8 @@ pub enum Grab {
         drag: Option<String>,
         take: Option<u64>,
     },
-    /// The slider and its box, and whether it is one of the thick ones.
-    Slide(Slide, Rect, bool),
+    /// Track in screen coordinates, fixed for the duration of the drag.
+    Slide(Slide, Rect),
     Text(Field, Slot),
     /// An app being moved along the bar.
     App(String, isize),
@@ -185,9 +185,8 @@ impl App {
                     _ => {}
                 }
             }
-            Grab::Slide(s, r, thick) => {
-                let (s, r, thick) = (s.clone(), *r, *thick);
-                self.slide(&s, r, thick, x);
+            Grab::Slide(s, r) => {
+                self.slide(&s.clone(), *r, x);
             }
             Grab::Text(f, slot) => {
                 let (f, slot) = (*f, *slot);
@@ -447,9 +446,9 @@ impl App {
         }
         self.grab = match (&spot.act, button) {
             (Act::Slide(s), Button::Left) => {
-                let thick = spot.r.h > 26.0;
-                self.slide(s, r, thick, x);
-                Grab::Slide(s.clone(), r, thick)
+                let track = crate::ui::drag_track(r, spot.r.h > 26.);
+                self.slide(s, track, x);
+                Grab::Slide(s.clone(), track)
             }
             (Act::Field(f), Button::Left) => {
                 self.set_field(Some(*f));
@@ -601,8 +600,8 @@ impl App {
         }
     }
 
-    fn slide(&mut self, s: &Slide, r: Rect, thick: bool, x: f32) {
-        let v = if thick { (x - r.x - r.h / 2.0) / (r.w - r.h) } else { (x - r.x) / r.w };
+    fn slide(&mut self, s: &Slide, r: Rect, x: f32) {
+        let v = (x - r.x) / r.w.max(1.);
         self.slide_to(s, v.clamp(0.0, 1.0));
     }
     pub fn slide_to(&mut self, s: &Slide, v: f32) {
@@ -904,7 +903,11 @@ impl App {
             Field::Search => {
                 (self.st.results, self.st.selected) = (crate::search::results(&self.st, self.st.draft(f)), 0);
                 self.reveal = true;
-                self.later(Tick::Files, 120);
+                if self.st.local_results() || !self.st.searching() {
+                    self.cancel(Tick::Files);
+                } else {
+                    self.later(Tick::Files, 120);
+                }
                 self.dirty |= topic::SEARCH;
             }
             Field::SettingsSearch => {
@@ -937,7 +940,7 @@ impl App {
             return;
         }
         let menu = self.shown.menu.is_some();
-        let searching = self.panel() == Some(&What::Start) && !self.st.draft(Field::Search).trim().is_empty();
+        let searching = self.panel() == Some(&What::Start) && self.st.searching();
         if !menu {
             if let Some(&What::Settings(p)) = self.panel() {
                 let field = Field::SettingsSearch;
@@ -977,6 +980,7 @@ impl App {
         }
         match k {
             VK_ESCAPE if menu => return self.close_menu(),
+            VK_ESCAPE if searching && self.st.quick_tools && self.st.draft(Field::Search).is_empty() => return self.act(Act::QuickTools(None), self.keyboard()),
             VK_ESCAPE => {
                 match self.st.field {
                     Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips) => {
@@ -1009,8 +1013,8 @@ impl App {
                 if searching {
                     let hit = self.st.results.get(self.st.selected).cloned();
                     if let Some(h) = hit {
-                        let admin = h.more.iter().find(|m| ctrl && matches!(m.2, Act::Admin(_))).map(|m| m.2.clone());
-                        self.act(admin.unwrap_or(h.act), self.keyboard());
+                        let alternate = h.more.iter().find(|m| ctrl && (matches!(m.2, Act::Admin(_)) || self.st.local_results())).map(|m| m.2.clone());
+                        self.act(alternate.unwrap_or(h.act), self.keyboard());
                     }
                 } else if let Some(f) = self.st.field {
                     self.submit(f);

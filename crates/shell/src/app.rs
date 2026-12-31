@@ -9,7 +9,7 @@ use crate::surface::{Place, Poke, LEAP};
 use crate::views::topic;
 use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
-use smooth_core::color::{Color, Palette};
+use smooth_core::color::Color;
 use smooth_core::config::{Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
@@ -753,7 +753,12 @@ impl App {
             }
             Tick::Minute => {
                 let now = wall_ms();
+                let day = self.st.today();
                 self.st.now = util::to_local(now / 1000);
+                if day != self.st.today() && self.panel() == Some(&What::Start) && self.st.local_results() {
+                    self.refresh_search();
+                    self.dirty |= topic::SEARCH;
+                }
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 self.power();
                 self.screen_time();
@@ -849,7 +854,7 @@ impl App {
             }
             Tick::Files => {
                 let q = self.st.draft(Field::Search).trim().to_string();
-                if self.st.cfg.search.files && q.chars().count() >= 2 {
+                if self.panel() == Some(&What::Start) && self.st.cfg.search.files && !self.st.local_results() && q.chars().count() >= 2 {
                     jobs::files(&self.link, q);
                 }
             }
@@ -1470,7 +1475,7 @@ impl App {
                 self.dirty |= topic::SEARCH;
             }
             Msg::Files(q, v) => {
-                if st.draft(Field::Search).trim() == q {
+                if !st.local_results() && st.draft(Field::Search).trim() == q {
                     st.results.retain(|h| !matches!(h.icon, IconRef::File(_)));
                     st.results.extend(v.iter().map(crate::search::file_hit));
                     crate::search::sort(&mut st.results);
@@ -1553,7 +1558,7 @@ impl App {
             },
             reduced: !sys.animations,
         };
-        self.st.pal = Palette::new(dark, accent, cfg.look.tint);
+        self.st.pal = cfg.look.palette(dark, accent);
     }
     /// Without transparency in Windows there is nothing to blur.
     fn solid(&self) -> bool {
@@ -2153,6 +2158,8 @@ impl App {
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
             What::Start => {
+                self.st.quick_tools = false;
+                self.st.now = util::local_now();
                 self.st.drafts.insert(Field::Search, TextBox::default());
                 (self.st.results, self.st.selected) = (vec![], 0);
                 self.set_field(Some(Field::Search));
@@ -2897,6 +2904,8 @@ mod tests {
         app.st.drafts.insert(Field::Agenda, TextBox::new("Lunch 13:00"));
         app.submit(Field::Agenda);
         assert_eq!(app.st.own[0].start, app.st.day.at(780));
+        exercise_quick_tools(&mut app);
+        exercise_finishes(&mut app);
         exercise_settings_search(&mut app);
         app.open(What::Settings(Page::Games), None, None);
         app.refresh(topic::ALL);
@@ -2998,29 +3007,68 @@ mod tests {
         }
     }
 
+    fn click(app: &mut App, target: fn(&Act) -> bool) {
+        click_where(app, |spot| target(&spot.act));
+    }
+
+    fn click_where(app: &mut App, target: impl Fn(&crate::ui::Spot) -> bool) {
+        use crate::win::Button;
+        app.settle();
+        let s = &app.screens[0];
+        let (slot, page) = [Slot::Pop, Slot::Sheet, Slot::Bar(Island::Workspace), Slot::Bar(Island::Pill), Slot::Bar(Island::Apps)]
+            .into_iter()
+            .find_map(|slot| s.surface(slot).filter(|p| Some(&p.what) == app.panel()).map(|p| (slot, &p.page)))
+            .unwrap();
+        let (place, r) = page
+            .order()
+            .into_iter()
+            .find_map(|place| {
+                let (spot, rect) = s.spot(slot, place)?;
+                target(spot).then_some((place, rect))
+            })
+            .expect("panel control missing");
+        assert_eq!(s.hit(&app.st, r.cx(), r.cy()), Some((slot, Some(place))));
+        let (x, y) = (s.m.x + (r.cx() * s.scale).round() as i32, s.m.y + (r.cy() * s.scale).round() as i32);
+        let hwnd = s.input;
+        app.input(Ev::Press(hwnd, Button::Left, x, y));
+        app.input(Ev::Release(hwnd, Button::Left, x, y));
+    }
+    fn exercise_quick_tools(app: &mut App) {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{VK_DOWN, VK_ESCAPE, VK_RETURN};
+        assert!(app.run.hands_off);
+        app.open(What::Start, None, None);
+        click(app, |a| matches!(a, Act::QuickTools(Some(""))));
+        assert!(app.st.quick_tools && !app.waiting(Tick::Files));
+        app.input(Ev::Key(VK_DOWN.0));
+        app.input(Ev::Key(VK_RETURN.0));
+        assert_eq!(app.st.results[0].title, "12.5 MB/s");
+        assert_eq!(app.st.drafts[&Field::Search].selected(), "100");
+        app.typed('8');
+        assert_eq!(app.st.draft(Field::Search), "8 Mbps → MB/s");
+        assert_eq!(app.st.results[0].title, "1 MB/s");
+        click(app, |a| matches!(a, Act::QuickTools(Some("1 GiB → GB"))));
+        assert_eq!(app.st.results[0].title, "1.073741824 GB");
+        app.input(Ev::Key(VK_ESCAPE.0));
+        assert_eq!(app.st.results.len(), 6);
+        for c in "2028-02-28+1天".chars() {
+            app.typed(c);
+        }
+        assert!(!app.waiting(Tick::Files));
+        app.message(Msg::Files("2028-02-28+1天".into(), vec![os::files::Hit { name: "old".into(), path: "old".into(), folder: false }]));
+        assert_eq!(app.st.results.len(), 1);
+        click(app, |a| matches!(a, Act::Day(_)));
+        assert_eq!(app.panel(), Some(&What::Calendar));
+        assert_eq!(app.st.day.key(), "2028-02-29");
+        app.open(What::Start, None, None);
+        assert!(!app.st.quick_tools);
+        for c in "=#F80".chars() {
+            app.typed(c);
+        }
+        assert_eq!(app.st.results.len(), 3);
+        click(app, |a| matches!(a, Act::Result(1)));
+        assert!(app.panel().is_none());
+    }
     fn exercise_task_focus(app: &mut App) {
-        let click = |app: &mut App, target: fn(&Act) -> bool| {
-            use crate::win::Button;
-            app.settle();
-            let s = &app.screens[0];
-            let (slot, page) = [Slot::Pop, Slot::Sheet, Slot::Bar(Island::Workspace), Slot::Bar(Island::Pill)]
-                .into_iter()
-                .find_map(|slot| s.surface(slot).filter(|p| Some(&p.what) == app.panel()).map(|p| (slot, &p.page)))
-                .unwrap();
-            let (place, r) = page
-                .order()
-                .into_iter()
-                .find_map(|place| {
-                    let (spot, rect) = s.spot(slot, place)?;
-                    target(&spot.act).then_some((place, rect))
-                })
-                .expect("focus control missing");
-            assert_eq!(s.hit(&app.st, r.cx(), r.cy()), Some((slot, Some(place))));
-            let (x, y) = (s.m.x + (r.cx() * s.scale).round() as i32, s.m.y + (r.cy() * s.scale).round() as i32);
-            let hwnd = s.input;
-            app.input(Ev::Press(hwnd, Button::Left, x, y));
-            app.input(Ev::Release(hwnd, Button::Left, x, y));
-        };
         let before = app.st.cfg.alerts.do_not_disturb;
         app.st.cfg.alerts.do_not_disturb = true;
         app.st.drafts.insert(Field::Todo, TextBox::new("午餐 13:00"));
@@ -3081,6 +3129,24 @@ mod tests {
         app.act(Act::TimerStop, app.keyboard());
         app.st.cfg.alerts.do_not_disturb = before;
         app.close(false);
+    }
+
+    fn exercise_finishes(app: &mut App) {
+        use smooth_core::config::Finish;
+        assert!(app.run.hands_off && app.run.trial);
+        let old = app.st.cfg.look.clone();
+        app.open(What::Settings(Page::Look), None, None);
+        app.refresh(topic::ALL);
+        for (name, style) in [("Sunset", Finish::Sunset), ("Classic", Finish::Classic), ("Aurora", Finish::Aurora)] {
+            click_where(app, |s| s.label == smooth_core::i18n::tr(name) && s.detail == smooth_core::i18n::tr("Glass style"));
+            assert_eq!(app.st.cfg.look.finish, style);
+            app.cancel(Tick::Restyle);
+            app.tick(Tick::Restyle);
+            app.motion.reduced = true;
+            app.refresh(topic::ALL);
+            assert_eq!(app.panel(), Some(&What::Settings(Page::Look)));
+        }
+        assert_eq!(old, app.st.cfg.look);
     }
 
     fn exercise_settings_search(app: &mut App) {
@@ -3159,14 +3225,14 @@ mod tests {
         sample.position = 10.;
         sample.playing = false;
         app.message(Msg::Track(Some(sample.clone())));
-        app.grab = Grab::Slide(Slide::Seek, rect(0., 0., 100., 12.), false);
+        app.grab = Grab::Slide(Slide::Seek, rect(0., 0., 100., 12.));
         app.slide_to(&Slide::Seek, 0.75);
         app.message(Msg::Track(Some(sample.clone())));
         assert_eq!(app.st.track.as_ref().unwrap().now(), 75., "a player event must not move the dragged thumb");
         sample.item += 1;
         app.message(Msg::Track(Some(sample.clone())));
         assert!(matches!(app.grab, Grab::None), "identically named items in another session must not inherit a drag");
-        app.grab = Grab::Slide(Slide::Seek, rect(0., 0., 100., 12.), false);
+        app.grab = Grab::Slide(Slide::Seek, rect(0., 0., 100., 12.));
         app.slide_to(&Slide::Seek, 0.75);
         sample.title = "new item".into();
         app.message(Msg::Track(Some(sample)));

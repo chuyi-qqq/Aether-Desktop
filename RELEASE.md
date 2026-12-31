@@ -1,4 +1,49 @@
-# Aether Desktop v0.5.0-preview.6
+# Aether Desktop v0.5.0-preview.8
+
+## 2027-01-01 · 极光、暮霞与开始菜单速算
+
+[**下载 Windows 11 x64 便携版**](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.8/Aether-Desktop-v0.5.0-preview.8-Windows-x64.zip) · [SHA-256 校验](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.8/SHA256SUMS.txt) · [完整源码](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.8/Aether-Desktop-v0.5.0-preview.8-source.zip)
+
+**这次更新带来两套玻璃风格、山景日历和开始菜单速算。** 从公开版 preview.6 升级的用户可以直接安装 preview.8，速算已包含在内。
+
+## 极光与暮霞
+
+打开「设置 → 桌面美化 → 颜色与动效 → 玻璃风格」，选清透的蓝紫色「极光」或暖色的「暮霞」。升级后默认使用极光，原有明暗主题、强调色和着色强度继续生效。喜欢原来的样子可以随时切回「经典」。
+
+<img src="https://raw.githubusercontent.com/chuyi-qqq/Aether-Desktop/v0.5.0-preview.8/docs/images/calendar-058.png" width="43%" alt="浅色极光日历，山间日出和当天日程"> <img src="https://raw.githubusercontent.com/chuyi-qqq/Aether-Desktop/v0.5.0-preview.8/docs/images/quick-058.png" width="44%" alt="深色暮霞控制中心，亮度与音量分开显示">
+
+- **日历**　点 Dock 时间打开日历。浅色有日光与飞鸟，深色有星月。周末单独着色。空间不足、使用纯色背景或关闭透明效果时，收起山景给日程留位置。
+- **Dock 与控制中心**　工具图标按用途着色，前台应用有独立底色，性能曲线标出最新采样点。新风格下，亮度和音量的百分比固定在右侧，点图标或数字不会把数值调到两端。
+- **待办与专注**　进度环显示任务完成比例，已完成的任务会划线。专注中、已暂停和已结束有不同的提示色。
+
+## 在开始菜单里速算
+
+点搜索框旁的「速算」，或输入 `=`。选一个示例后直接改数字，就能保留原来的单位。换算结果可复制完整内容，也可以只复制数值。
+
+<img src="https://raw.githubusercontent.com/chuyi-qqq/Aether-Desktop/v0.5.0-preview.8/docs/images/tools-058.png" width="620" alt="速算支持单位、网速、日期推算、相隔天数、颜色与计算器">
+
+| 输入 | 可以得到 |
+| --- | --- |
+| `100Mbps转MB/s` | 12.5 MB/s |
+| `2028-01-31+1个月` | 2028-02-29，点「日历」跳到这一天 |
+| `2027-01-01 到 2027-02-01` | 相隔 31 天 |
+| `#5683FF` | 预览色块，选择 HEX、RGB 或 HSL 复制 |
+
+速算在本机完成。输入还没写完时不会插入网页或文件搜索结果，旧的文件匹配也不会盖掉计算结果。计算器原来写着「打开」的按钮已改为「复制」。
+
+## 升级与试用
+
+1. **先备份。** 正常退出旧版，备份整个 `AetherData` 文件夹并保留旧程序。把解压出的 `v0.5.0-preview.8` 文件夹放在旧版本文件夹旁。
+2. **迁移设置。** 把备份的 `AetherData` 复制到新版本的 `体验版` 目录，与 `Aether.exe` 放在一起。请勿覆盖已有数据。保持原目录结构，首次普通启动时可接续原先已开启的登录自启。桌面快捷方式需另行更新，Arke 和 Argus 仍可独立管理。详见[升级与恢复](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.8/RECOVERY.md)。
+3. **首次试用。** 可在程序目录运行 `.\Aether.exe --try`，保留 Windows 任务栏和系统快捷键。正常模式默认隐藏系统任务栏并接管部分快捷键，可在设置中选择「退出并恢复」。
+
+## 验证范围
+
+369 项常规测试和 16 项专项检查通过。离屏检查覆盖 385 个场景，隔离窗口验证了三种风格切换和速算交互。实机升级后核对了个人数据迁移、桌面入口与登录启动命令。未重启 Windows，未在多台物理显示器或长时间游戏环境中验证。配图由本版程序以演示数据绘制。
+
+[验证记录](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.8/VALIDATION.md) · [来源与致谢](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.8/CREDITS.md) · [与 preview.6 比较](https://github.com/chuyi-qqq/Aether-Desktop/compare/v0.5.0-preview.6...v0.5.0-preview.8)
+
+# 历史版本 · Aether Desktop v0.5.0-preview.6
 
 ## 2026-12-31 · 从待办开始专注
 

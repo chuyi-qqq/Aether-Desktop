@@ -7,6 +7,47 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
+fn control_hit(styled: bool, slide: &Slide, mut r: Rect) -> Option<Rect> {
+    if !styled || !matches!(slide, Slide::Brightness(_) | Slide::Volume) || r.w < 180. || r.h < 28. {
+        return None;
+    }
+    // The icon and percentage are readouts. Clicking either must never set a device to 0 or 100%.
+    r.cut_left(32.);
+    r.cut_right(51.);
+    Some(r)
+}
+
+pub fn drag_track(r: Rect, thick: bool) -> Rect {
+    if thick {
+        r.inset(r.h / 2., 0.)
+    } else {
+        r
+    }
+}
+
+#[test]
+fn track_matches_thumb_at_fractional_scales() {
+    for scale in [1., 1.25, 1.5, 1.75, 2.] {
+        for w in [308., 352.] {
+            let r = rect(16., 23., w, 38.);
+            for slide in [Slide::Brightness(1), Slide::Volume] {
+                let hit = control_hit(true, &slide, r).unwrap();
+                assert!(!hit.contains(r.x + 21., r.cy()) && !hit.contains(r.right() - 30., r.cy()));
+                let rail = drag_track(hit, true);
+                let screen = rect(-120. + hit.x * scale, 340., hit.w * scale, hit.h * scale);
+                let track = drag_track(screen, true);
+                for v in [0., 0.25, 0.5, 0.9, 1.] {
+                    let x = -120. + (rail.x + rail.w * v) * scale;
+                    assert!(((x - track.x) / track.w - v).abs() < 0.00001);
+                }
+                assert_eq!(control_hit(false, &slide, r), None);
+                assert_eq!(drag_track(r, true).w, r.w - r.h);
+            }
+            assert_eq!(drag_track(r, false), r);
+        }
+    }
+}
+
 pub fn widget_menu(i: smooth_core::config::Island) -> Act {
     use smooth_core::config::Island as I;
     match i {
@@ -59,7 +100,7 @@ fn secondary(act: &Act) -> Act {
         Act::Open(What::Settings(Page::Desktop)) => Control::Theme,
         Act::Open(What::Settings(Page::Games)) => Control::Notifications,
         Act::Toggle(What::Widget(i)) | Act::Open(What::Widget(i)) => return widget_menu(*i),
-        Act::Toggle(What::Start) | Act::Open(What::Start) | Act::JumpStart(_) => Control::Start,
+        Act::Toggle(What::Start) | Act::Open(What::Start) | Act::QuickTools(_) | Act::JumpStart(_) => Control::Start,
         Act::Toggle(What::Home) | Act::Open(What::Home) => Control::Module(Page::Home),
         Act::Toggle(What::Switcher) | Act::Open(What::Switcher) => Control::Module(Page::Keys),
         Act::Toggle(What::Weather) | Act::Open(What::Weather) | Act::Town(_) => Control::Feeds(false),
@@ -333,7 +374,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         h
     }
     pub fn card(&self, r: Rect) {
-        self.p.fill(r, 16.0, self.c.card);
+        self.slab(r, 16., self.c.card);
     }
     /// Make an area clickable.
     pub fn spot(&mut self, r: Rect, label: &str, glow: f32, act: Act) -> &mut Spot {
@@ -364,7 +405,11 @@ impl<'a, 'p> Ui<'a, 'p> {
             Kind::Quiet => (Color::BLACK.alpha(0.0), self.c.dim),
         };
         let q = (r.h / 2.0).min(14.0);
-        self.p.fill(r, q, bg);
+        match kind {
+            Kind::Primary => self.accent_tile(r, q),
+            Kind::Normal if self.styled() => self.slab(r, q, self.c.card),
+            _ => self.p.fill(r, q, bg),
+        }
         match glyph {
             Some(gl) if label.is_empty() => self.p.icon(gl, r, 14.0, fg),
             Some(gl) => {
@@ -389,12 +434,38 @@ impl<'a, 'p> Ui<'a, 'p> {
         let x = if on { t.right() - 12.0 } else { t.x + 12.0 };
         self.p.circle(x, t.cy(), 8.5, if on { self.c.on_accent } else { self.c.dim });
     }
-    /// A thick slider with an icon inside.
+    /// Keep a full-height hit area even on the narrow track.
     pub fn slider(&mut self, r: Rect, value: f32, glyph: Option<char>, label: &str, slide: Slide) {
         let v = value.clamp(0.0, 1.0);
         let q = r.h / 2.0;
         let x = r.x + q + (r.w - r.h) * v;
-        if let Some(gl) = glyph {
+        let mut hit = r;
+        if let (Some(gl), Some(target)) = (glyph, control_hit(self.styled(), &slide, r)) {
+            hit = target;
+            let track = drag_track(hit, true);
+            let rail = track.center(track.w, 7.);
+            let c = self.c;
+            self.slab(r, 14., c.card);
+            let lit = matches!(slide, Slide::Brightness(_));
+            let ink = if lit { smooth_core::color::rgb(if c.dark { 0xffc56f } else { 0xae5400 }) } else { c.accent };
+            self.p.icon(gl, rect(r.x + 6., r.y, 30., r.h), 17., ink);
+            self.right(&crate::views::bar::percent(v), rect(r.right() - 55., r.y, 44., r.h), 12.5, 650, c.text);
+            let center = rail.x + rail.w * v;
+            self.p.fill(rail, rail.h / 2., c.track);
+            if v > 0. {
+                let fill = rect(rail.x, rail.y, rail.w * v, rail.h);
+                let ink = if lit && !c.dark { smooth_core::color::rgb(0xed7a11) } else { ink };
+                let start = if lit { smooth_core::color::rgb(0xffbd46) } else { c.accent.mix(smooth_core::color::rgb(0x26bddb), 0.59) };
+                if self.translucent() {
+                    self.p.fill_gradient(fill, fill.h / 2., &[(0., start), (1., ink)], true);
+                } else {
+                    self.p.fill(fill, fill.h / 2., ink);
+                }
+            }
+            self.p.circle(center, r.cy() + 1., 9.5, Color::BLACK.alpha(0.13));
+            self.p.circle(center, r.cy(), 8.5, Color::WHITE);
+            self.p.circle(center, r.cy(), 5.0, ink);
+        } else if let Some(gl) = glyph {
             self.p.fill(r, q, self.c.track);
             let fill = rect(r.x, r.y, x - r.x + q, r.h);
             self.p.fill(fill, q, self.c.accent);
@@ -416,7 +487,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             self.p.circle(x, r.cy(), 8., self.c.accent);
             self.p.circle(x, r.cy(), 3., self.c.on_accent);
         }
-        let s = self.spot(r, label, q, Act::Slide(slide));
+        let s = self.spot(hit, label, q, Act::Slide(slide));
         s.role = Role::Slider;
         s.glow = None;
         s.value = v;
@@ -435,7 +506,18 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     pub fn field(&mut self, r: Rect, f: Field, placeholder: &str, glyph: Option<char>, size: f32) {
         let on = self.st.field == Some(f);
-        self.p.fill(r, (r.h / 2.0).min(14.0), if on { self.c.raised } else { self.c.well });
+        let radius = (r.h / 2.).min(14.);
+        let bg = if on {
+            self.c.raised
+        } else if self.styled() {
+            self.c.card
+        } else {
+            self.c.well
+        };
+        self.slab(r, radius, bg);
+        if on && self.styled() {
+            self.p.stroke(r, radius, 1.3, self.c.accent.alpha(0.68));
+        }
         let mut a = r.inset(14.0, 0.0);
         if let Some(gl) = glyph {
             self.p.icon(gl, a.cut_left(18.0), 15.0, self.c.dim);
@@ -496,6 +578,10 @@ impl<'a, 'p> Ui<'a, 'p> {
         }
         match i {
             IconRef::Glyph(gl) => self.p.icon(*gl, r, r.h * 0.56, self.c.text),
+            IconRef::Swatch(colour) => {
+                self.p.fill(r, 9., *colour);
+                self.p.stroke(r, 9., 1., self.c.text.alpha(0.14));
+            }
             IconRef::App(k) | IconRef::File(k) => match self.st.icon(k) {
                 Some(b) if matches!(i, IconRef::App(_)) => app_image(self.p, &self.c, &b, r, 1.0),
                 Some(b) => self.p.image_fit(&b, r, 1.0),

@@ -1,5 +1,6 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! Start and search are one panel: typing turns the first into the second.
+use super::finish::Tone;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::i18n::tr;
@@ -113,7 +114,11 @@ fn index(ui: &mut Ui, area: &mut Rect, top: f32) {
     let mut r = area.cut_right(4. + cols as f32 * 27.);
     area.cut_right(10.);
     r.h = h * rows as f32;
-    ui.p.fill(r, 14., c.text.alpha(0.043));
+    if ui.styled() {
+        ui.slab(r, 14., c.card);
+    } else {
+        ui.p.fill(r, 14., c.text.alpha(0.043));
+    }
     let cell = |i: usize| rect(r.x + 2. + (i % cols) as f32 * 27., r.y + (i / cols) as f32 * h, 27., h);
     let up = cell(0);
     ui.p.icon(g::UP, up, 12., c.accent);
@@ -124,6 +129,9 @@ fn index(ui: &mut Ui, area: &mut Rect, top: f32) {
         let title = ch.to_string();
         let group = ui.st.app_groups.iter().find(|a| a.0 == ch);
         if let Some((_, items)) = group {
+            if ui.styled() {
+                ui.p.fill(q.inset(2., 2.), 7., c.accent.alpha(0.14));
+            }
             ui.spot(q, &title, 8., Act::JumpStart(y)).tip = Some(format!("{ch} · {} 个应用", items.len()));
             y += section_size(items.len());
         }
@@ -147,12 +155,12 @@ pub fn pinned(st: &State) -> Vec<String> {
 fn show_apps(st: &State) -> bool {
     st.cfg.search.all_apps && !st.app_groups.is_empty()
 }
-fn searching(st: &State) -> bool {
-    !st.draft(Field::Search).trim().is_empty()
-}
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    if searching(st) {
+    if st.local_results() {
+        return (670.0f32.min(ctx.w - 24.), 308.0f32.min(ctx.h - 24.));
+    }
+    if st.searching() {
         let list = (st.results.len().min(ROWS) as f32 * ROW).max(CARD + 3.0 * LINE);
         // Enough for any of them, so that it stays as it is while going through the list.
         let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
@@ -169,10 +177,25 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
-    let top = a.cut_top(48.0);
-    ui.field(top, Field::Search, tr("Search apps, files and the web"), Some(g::SEARCH), 15.0);
+    let mut top = a.cut_top(48.0);
     a.cut_top(12.0);
-    if searching(st) {
+    if st.local_results() {
+        ui.icon_button(top.cut_left(42.), g::BACK, tr("Back"), Act::QuickTools(None)).tip = Some(tr("Search").into());
+        top.cut_left(6.);
+        if !matches!(st.results.first().map(|h| &h.act), Some(Act::QuickTools(_))) {
+            ui.button(top.cut_right(112.), None, tr("Examples"), Kind::Normal, Act::QuickTools(Some("")));
+            top.cut_right(10.);
+        }
+        ui.field(top, Field::Search, tr("Quick tools"), Some(g::CALC), 15.);
+        return tools(ui, a);
+    }
+    if !st.searching() {
+        ui.button(top.cut_right(140.), Some(g::CALC), tr("Quick tools"), if ui.styled() { Kind::Primary } else { Kind::Normal }, Act::QuickTools(Some(""))).tip =
+            Some(format!("{}  ·  =", tr("Quick tools")));
+        top.cut_right(10.);
+    }
+    ui.field(top, Field::Search, tr("Search apps, files and the web"), Some(g::SEARCH), 15.0);
+    if st.searching() {
         return results(ui, a);
     }
     let mut foot = a.cut_bottom(40.0);
@@ -214,21 +237,34 @@ fn recent(st: &State) -> usize {
 fn tile(ui: &mut Ui, r: Rect, id: &str) {
     let name = ui.st.app_name(id);
     let q = r.inset(4.0, 3.0);
+    if ui.styled() {
+        ui.slab(q, 13., ui.c.card);
+    }
     let spot = ui.spot(q, &name, 13., Act::Launch(id.into()));
     spot.alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
     spot.tip = Some(name.clone());
     let key = ui.st.cfg.bar.icons.get(id).map_or(id, |s| s.as_str());
-    ui.picture(&IconRef::App(key.into()), rect(q.cx() - 20.0, q.y + 12.0, 40.0, 40.0));
+    ui.picture(&IconRef::App(key.into()), rect(q.cx() - 20.0, q.y + if ui.styled() { 8. } else { 12. }, 40.0, 40.0));
     ui.p.text(&name, rect(q.x + 1., q.bottom() - 31., q.w - 2., 30.), smooth_compose::TextStyle { size: 11.8, weight: 450, color: ui.c.text, align: smooth_compose::Align::Center, wrap: true });
 }
 
+fn section(ui: &Ui, mut r: Rect, glyph: char, title: &str) {
+    if ui.styled() {
+        ui.p.icon(glyph, r.cut_left(17.), 14., ui.ink(Tone::Ocean));
+        r.cut_left(6.);
+        ui.text(title, r, 13.5, 650, ui.c.text);
+    } else {
+        ui.text(title, r, 13., 600, ui.c.dim);
+    }
+}
+
 pub fn body(ui: &mut Ui) {
-    if searching(ui.st) {
+    if ui.st.searching() {
         return result_rows(ui);
     }
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
-    ui.text(tr("Pinned"), a.cut_top(30.0).inset(6.0, 0.0), 13.0, 600, c.dim);
+    section(ui, a.cut_top(30.).inset(6., 0.), g::PIN, tr("Pinned"));
     let pins = pinned(st);
     if pins.is_empty() {
         ui.text(tr("Right-click an app to pin it here"), a.cut_top(TILE).inset(6.0, 0.0), 13.0, 400, c.faint);
@@ -239,10 +275,13 @@ pub fn body(ui: &mut Ui) {
         }
     }
     if recent(st) > 0 {
-        ui.text(tr("Recent"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
+        section(ui, a.cut_top(34.).inset(6., 0.), g::CLOCK, tr("Recent"));
         for row in st.recent[..recent(st)].chunks(2) {
             for ((name, path), mut r) in row.iter().zip(a.cut_top(48.0).columns(2, 6.0)) {
                 r = r.inset(2.0, 2.0);
+                if ui.styled() {
+                    ui.slab(r, 12., c.card);
+                }
                 ui.spot(r, name, 12.0, Act::Url(path.clone())).alt = Act::Open(What::Menu(Menu::File(path.clone())));
                 r.cut_left(8.0);
                 ui.picture(&IconRef::File(path.clone()), r.cut_left(28.0).center(26.0, 26.0));
@@ -256,7 +295,7 @@ pub fn body(ui: &mut Ui) {
     }
     let mut top = a.cut_top(42.).inset(6., 0.);
     ui.right(&format!("{} 个应用", st.app_groups.iter().map(|(_, items)| items.len()).sum::<usize>()), top.cut_right(100.), 12., 450, c.dim);
-    ui.text(tr("All apps"), top, 13., 600, c.dim);
+    section(ui, top, g::APPS, tr("All apps"));
     for (letter, items) in &st.app_groups {
         let mut band = a.cut_top(GROUP).inset(6., 0.);
         let badge = band.cut_left(25.).center(24., 24.);
@@ -283,6 +322,124 @@ pub fn body(ui: &mut Ui) {
         a.cut_top(6.);
     }
 }
+fn conversions(ui: &mut Ui, area: &mut Rect) {
+    if area.h < 142. {
+        return;
+    }
+    let presets = ["1 GiB → GB", "25 °C → °F", "60 kg → lb", "90 km/h → m/s"];
+    let row = area.cut_bottom(34.);
+    area.cut_bottom(10.);
+    for (r, q) in row.columns(presets.len(), 8.).into_iter().zip(presets) {
+        ui.button(r, None, q, Kind::Normal, Act::QuickTools(Some(q)));
+    }
+}
+
+fn tools(ui: &mut Ui, mut area: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let Some(first) = st.results.first() else {
+        conversions(ui, &mut area);
+        ui.card(area);
+        ui.center(tr("Check the expression"), area, 15., 550, c.dim);
+        return;
+    };
+    if matches!(first.act, Act::QuickTools(_)) {
+        let gap = 8.;
+        let h = (area.h - gap * 2.) / 3.;
+        for (row, pair) in st.results.chunks(2).enumerate() {
+            for (col, (item, r)) in pair.iter().zip(area.cut_top(h).columns(2, gap)).enumerate() {
+                let on = row * 2 + col == st.selected;
+                if ui.styled() {
+                    ui.slab(r, 14., c.card);
+                    if on {
+                        ui.p.fill(r, 14., c.accent.alpha(0.095));
+                        ui.p.stroke(r, 14., 1.5, c.accent);
+                    }
+                } else {
+                    ui.p.fill(r, 14., if on { c.accent.alpha(0.17) } else { c.card });
+                }
+                let mut label = r.inset(12., 0.);
+                let icon = label.cut_left(34.).center(34., 34.);
+                let tone = match row * 2 + col {
+                    1 => Tone::Mint,
+                    2 => Tone::Amber,
+                    3 => Tone::Iris,
+                    4 => Tone::Rose,
+                    _ => Tone::Ocean,
+                };
+                let ink = if ui.styled() { ui.ink(tone) } else { c.text };
+                ui.p.fill(
+                    icon,
+                    11.,
+                    if on {
+                        c.accent
+                    } else if ui.styled() {
+                        ink.alpha(0.14)
+                    } else {
+                        c.track
+                    },
+                );
+                if let IconRef::Glyph(gl) = item.icon {
+                    ui.p.icon(gl, icon, 17., if on { c.on_accent } else { ink });
+                }
+                label.cut_left(11.);
+                ui.p.icon(g::RIGHT, label.cut_right(16.), 11., c.faint);
+                ui.text(&item.title, rect(label.x, r.cy() - 20., label.w, 21.), 14., 600, c.text);
+                ui.text(&item.sub, rect(label.x, r.cy() + 1., label.w, 19.), 12., 400, c.dim);
+                ui.spot(r, &format!("{} · {}", item.title, item.sub), 14., item.act.clone()).role = Role::Radio(on);
+            }
+            area.cut_top(gap);
+        }
+        return;
+    }
+    if let IconRef::Swatch(colour) = first.icon {
+        use smooth_core::color::Color;
+        let sample = area.cut_left(area.w * 0.33);
+        ui.p.fill(sample, 16., colour);
+        ui.p.stroke(sample, 16., 1., c.text.alpha(0.14));
+        let ink = if colour.contrast(Color::WHITE) > colour.contrast(Color::BLACK) { Color::WHITE } else { Color::BLACK };
+        ui.center("Aa", sample, 42., 650, ink);
+        area.cut_left(12.);
+        let h = (area.h - 16.) / 3.;
+        for (i, item) in st.results.iter().enumerate() {
+            let r = area.cut_top(h);
+            let active = i == st.selected;
+            ui.p.fill(r, 14., if active { c.accent.alpha(0.17) } else { c.card });
+            let mut text = r.inset(14., 0.);
+            ui.text(item.kind, text.cut_left(54.), 12., 600, c.dim);
+            ui.p.icon(g::COPY, text.cut_right(24.), 15., c.dim);
+            ui.text(&item.title, text, 15., 600, c.text);
+            ui.spot(r, &format!("{} {}", tr("Copy"), item.title), 14., Act::Result(i)).role = Role::Radio(active);
+            area.cut_top(8.);
+        }
+        return;
+    }
+    if matches!(first.icon, IconRef::Glyph(g::REFRESH | g::SPEED)) {
+        conversions(ui, &mut area);
+    }
+    let buttons = area.cut_bottom(44.);
+    area.cut_bottom(12.);
+    ui.p.fill(area, 16., c.accent.alpha(0.12));
+    let mut content = area.inset(20., 0.);
+    let badge = content.cut_left(50.).center(50., 50.);
+    ui.p.fill(badge, 15., c.accent);
+    if let IconRef::Glyph(gl) = first.icon {
+        ui.p.icon(gl, badge, 23., c.on_accent);
+    }
+    content.cut_left(18.);
+    let label = if first.sub.is_empty() { first.kind.to_owned() } else { format!("{}  ·  {}", first.kind, first.sub) };
+    ui.text(&label, rect(content.x, area.cy() - 36., content.w, 22.), 14., 500, c.dim);
+    let size = if ui.p.measure(&first.title, 32., 650) > content.w { 20. } else { 32. };
+    ui.text(&first.title, rect(content.x, area.cy() - 13., content.w, 48.), size, 650, c.text);
+    let mut cells = buttons.columns(1 + first.more.len(), 10.).into_iter();
+    ui.button(cells.next().unwrap(), Some(g::COPY), tr("Copy"), Kind::Primary, Act::Result(0));
+    for ((icon, label, action), cell) in first.more.iter().zip(cells) {
+        let alt = ui.button(cell, Some(*icon), label, Kind::Normal, action.clone());
+        if *label == first.more[0].1 {
+            alt.tip = Some(format!("{label}  ·  Ctrl + Enter"));
+        }
+    }
+}
+
 fn result_rows(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
@@ -316,7 +473,11 @@ fn result_rows(ui: &mut Ui) {
 fn results(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let mut foot = a.cut_bottom(20.0);
-    for (key, what) in [("Enter", tr("Open")), ("Ctrl + Enter", tr("As administrator")), ("↑ ↓", tr("Choose")), ("Esc", tr("Close"))] {
+    let admin = st.results.get(st.selected).is_some_and(|h| h.more.iter().any(|m| matches!(m.2, Act::Admin(_))));
+    for (key, what) in [("Enter", tr("Open")), ("Ctrl + Enter", tr("As administrator")), ("↑ ↓", tr("Choose")), ("Esc", tr("Back"))] {
+        if key == "Ctrl + Enter" && !admin {
+            continue;
+        }
         let w = ui.p.measure(key, 11.0, 600) + 12.0;
         let k = foot.cut_left(w);
         ui.p.fill(k, 6.0, c.track);

@@ -347,6 +347,25 @@ impl<'a> Painter<'a> {
             Some(g)
         }
     }
+    /// A small filled silhouette in local coordinates.
+    pub fn polygon(&self, origin: (f32, f32), points: &[(f32, f32)], col: Color) {
+        if points.len() < 3 {
+            return;
+        }
+        let at = |p: (f32, f32)| v2(origin.0 + p.0, origin.1 + p.1);
+        let shape = self.path(|s| unsafe {
+            s.BeginFigure(at(points[0]), D2D1_FIGURE_BEGIN_FILLED);
+            for &point in &points[1..] {
+                s.AddLine(at(point));
+            }
+            s.EndFigure(D2D1_FIGURE_END_CLOSED);
+        });
+        if let (Some(shape), Some(brush)) = (shape, self.brush(col)) {
+            unsafe {
+                self.dc.FillGeometry(&shape, &brush, None);
+            }
+        }
+    }
     /// An arc from twelve o'clock, clockwise; `from` and `to` in 0..=1.
     #[allow(clippy::too_many_arguments)]
     pub fn arc(&self, x: f32, y: f32, radius: f32, width: f32, from: f32, to: f32, col: Color) {

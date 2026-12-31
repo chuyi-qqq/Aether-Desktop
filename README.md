@@ -10,26 +10,26 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.6/Aether-Desktop-v0.5.0-preview.6-Windows-x64.zip"><strong>下载 Windows 版 ↓</strong></a>　·
-  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/tag/v0.5.0-preview.6">v0.5.0-preview.6 预发布</a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.8/Aether-Desktop-v0.5.0-preview.8-Windows-x64.zip"><strong>下载 Windows 版 ↓</strong></a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/tag/v0.5.0-preview.8">v0.5.0-preview.8 预发布</a>　·
   <a href="#快速上手">快速上手</a>　·
   <a href="RECOVERY.md">升级与恢复</a>　·
   <a href="https://github.com/chuyi-qqq/Aether-Desktop/issues">反馈问题</a>
 </p>
 
-**v0.5.0-preview.6 预览版**　现在可以从待办直接开始专注。暂停时也能加 5 分钟，到时选择完成待办、再来一轮或短休。误删待办后有 12 秒可以撤销。
+**v0.5.0-preview.8 预发布**　点时间看山景日历，在开始菜单输入 `=` 打开速算。想换配色，在「设置 → 桌面美化 → 颜色与动效 → 玻璃风格」选择极光、暮霞或经典。
 
-![新版 Dock 左侧显示双行歌词，右侧显示微信输入法和中文模式](docs/images/dock-050.png)
+![新版 Dock 左侧显示双行歌词，右侧显示微信输入法和中文模式](docs/images/dock-058.png)
 
-[本版更新说明](RELEASE.md)　·　[歌词与输入法用法](PREVIEW.md)　·　[验证结果和已知限制](VALIDATION.md)
+[本版更新说明](RELEASE.md)　·　[功能与使用说明](PREVIEW.md)　·　[验证结果和已知限制](VALIDATION.md)
 
 ## 从 Dock 打开你的桌面
 
 固定常用应用，切换窗口，把音乐和性能曲线留在手边。需要安静时，打开游戏免打扰，让 Aether 在游戏进入前台时收起界面、暂停提示音并交还快捷键。
 
-<img src="docs/images/calendar-052.png" width="43%" alt="点击时间查看月历和当天日程"> <img src="docs/images/player-052.png" width="46%" alt="点击媒体标题打开独立播放器">
+<img src="docs/images/calendar-058.png" width="43%" alt="极光浅色日历和当天日程"> <img src="docs/images/quick-058.png" width="44%" alt="暮霞深色控制中心和亮度、音量滑杆">
 
-*日历与播放器由 preview.2 绘制。Dock 和输入法示例来自 preview.1，其他示例来自 0.4.7。配图均使用演示数据。*
+*上方 Dock、日历、控制中心及下方速算和工具 Dock 由 preview.8 绘制。其他图片保留早期界面示例，均使用演示数据。*
 
 | 打开哪里 | 可以做什么 |
 | --- | --- |
@@ -42,9 +42,15 @@
 | **窗口和托盘** | 用 <kbd>Alt</kbd> + <kbd>Tab</kbd> 预览窗口，输入文字筛选。常用后台应用可以固定到托盘区。 |
 | **性能监控** | 在 Dock 查看 CPU、内存和 GPU 的近期走势。点击性能组件可请求打开 Argus 性能页。 |
 
+## 在开始菜单里速算
+
+点「速算」或输入 `=`，选择示例后可以直接替换数字。输入 `100Mbps转MB/s` 得到 12.5 MB/s，输入 `今天+30天` 可查看日期并打开当天日历。输入 `#5683FF` 可以预览色块，并按 HEX、RGB 或 HSL 复制。速算模式在本机计算，不混入文件和网页搜索结果。
+
+<img src="docs/images/tools-058.png" width="620" alt="六类速算示例">
+
 ## 工具 Dock
 
-![工具 Dock 的三个图标依次为剪贴板、专注、待办](docs/images/tools-050-preview2.png)
+![工具 Dock 的三个图标依次为剪贴板、专注、待办](docs/images/workspace-058.png)
 
 在 **设置 → 桌面美化 → 底栏与托盘 → 工具 Dock** 开关整组。全新配置默认显示。升级会保留已有组件顺序，若未显示可在这里开启。运行中的计时会点亮专注图标，待办右上角的小点代表仍有任务未完成。隐藏工具区不会清空记录或结束正在进行的计时。
 
@@ -77,8 +83,8 @@
 
 ## 快速上手
 
-1. 下载 [Windows x64 便携包](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.6/Aether-Desktop-v0.5.0-preview.6-Windows-x64.zip)，解压到可写目录。已有旧版请先看[迁移说明](RECOVERY.md)。
-2. 退出其他 Aether 副本。在 `v0.5.0-preview.6\体验版` 文件夹里打开 PowerShell，先试用。此模式保留 Windows 任务栏和系统快捷键。
+1. 下载 [Windows x64 便携包](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.8/Aether-Desktop-v0.5.0-preview.8-Windows-x64.zip)，解压到可写目录。已有旧版请先看[迁移说明](RECOVERY.md)。
+2. 退出其他 Aether 副本。在 `v0.5.0-preview.8\体验版` 文件夹里打开 PowerShell，先试用。此模式保留 Windows 任务栏和系统快捷键。
 
    ```powershell
    .\Aether.exe --try
@@ -89,11 +95,11 @@
 **保留设置与自启**　正常退出旧版，备份 `AetherData`，将副本放在新程序旁边。若新旧两版都使用同一父目录下的 `v版本号\体验版\Aether.exe` 结构，新版首次正常启动后会接续已开启的自启项。若旧版直接放在解压根目录，请先在旧版关闭自启，再在新版按需启用。Windows 已禁用的启动项保持禁用。
 
 > [!IMPORTANT]
-> **从 0.4.6 或更早版本升级**　如果旧版接管过目录、磁盘或“此电脑”，请在移动或删除旧程序前，用旧版设置关闭关联，或在原路径运行旧程序的 `--restore-folders`。退出后备份 `AetherData`，再把副本放到新程序旁边。0.5.0-preview.6 不会自动清理其他路径的关联。
+> **从 0.4.6 或更早版本升级**　如果旧版接管过目录、磁盘或“此电脑”，请在移动或删除旧程序前，用旧版设置关闭关联，或在原路径运行旧程序的 `--restore-folders`。退出后备份 `AetherData`，再把副本放到新程序旁边。0.5.0-preview.8 不会自动清理其他路径的关联。
 
 ### 文件管理和任务管理
 
-- **[Arke](https://github.com/Koimsurai/Arke)**　0.5.0-preview.6 仅保留启动偏好和只读状态检查。文件夹与 <kbd>Win</kbd> + <kbd>E</kbd> 由 Windows 或 Arke 管理。关闭 Aether 里的「优先使用 Arke」不会撤销 Arke 自己的系统接管。
+- **[Arke](https://github.com/Koimsurai/Arke)**　0.5.0-preview.8 仅保留启动偏好和只读状态检查。文件夹与 <kbd>Win</kbd> + <kbd>E</kbd> 由 Windows 或 Arke 管理。关闭 Aether 里的「优先使用 Arke」不会撤销 Arke 自己的系统接管。
 - **[Argus](https://github.com/Ray-lea/Argus)**　可从 Dock 打开任务管理或性能页。是否让 Aether 处理 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Esc</kbd> 可单独设置。
 
 两款应用均为可选项，各自安装和更新。未识别到安装版或无法创建进程时，Aether 请求 Windows 打开对应工具。若系统另有关联，Windows 仍可能转交给第三方。

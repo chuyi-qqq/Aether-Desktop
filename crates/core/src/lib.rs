@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! Everything the shell decides without asking Windows. All of it is unit-tested.
 pub mod bubble;
 pub mod calc;
@@ -12,6 +12,7 @@ pub mod i18n;
 pub mod ics;
 pub mod layout;
 pub mod looks;
+pub mod quick_tools;
 pub mod quickadd;
 pub mod removal;
 pub mod search;

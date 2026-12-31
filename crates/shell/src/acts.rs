@@ -426,6 +426,15 @@ impl App {
             }
             Act::Field(f) => self.set_field(Some(f)),
             Act::Submit(f) => self.submit(f),
+            Act::QuickTools(sample) => {
+                self.show_focus(None);
+                self.set_field(Some(Field::Search));
+                self.st.quick_tools = sample.is_some();
+                let draft = crate::search::sample_draft(sample.unwrap_or_default());
+                self.st.drafts.insert(Field::Search, draft);
+                self.edited(Field::Search);
+                self.dirty |= topic::EDIT;
+            }
             Act::Result(i) => {
                 if let Some(h) = self.st.results.get(i).cloned() {
                     self.act(h.act, at);

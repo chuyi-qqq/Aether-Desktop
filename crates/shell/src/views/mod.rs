@@ -2,6 +2,7 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
 pub mod clips;
+mod finish;
 pub mod home;
 pub mod menu;
 pub mod quick;
@@ -167,7 +168,7 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Calendar => ("calendar".into(), st.day.days().to_string()),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
-        What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
+        What::Start => (format!("start{}", st.searching()), String::new()),
         What::Settings(p) => ("settings".into(), if st.draft(Field::SettingsSearch).trim().is_empty() { format!("{p:?}") } else { "find".into() }),
         w => (format!("{w:?}"), String::new()),
     };
@@ -222,6 +223,7 @@ pub fn radius(w: &What, h: f32) -> f32 {
 }
 
 pub fn draw(ui: &mut Ui, w: &What) {
+    finish::glow(ui, w);
     match w {
         What::Island(i) => bar::draw(ui, *i),
         What::CodexDone => bar::completion(ui),

@@ -50,6 +50,7 @@ choice!(
 );
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
+choice!(Finish { Aurora, Sunset, Classic });
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
@@ -188,6 +189,7 @@ pub struct General {
 #[serde(default)]
 pub struct Look {
     pub theme: Theme,
+    pub finish: Finish,
     pub glass: Glass,
     /// 0.3 (clear) – 0.95 (nearly solid).
     pub tint: f32,
@@ -359,10 +361,36 @@ impl Default for General {
         }
     }
 }
+impl Look {
+    pub fn palette(&self, dark: bool, accent: Color) -> crate::color::Palette {
+        use crate::color::{rgb, Palette};
+        let mut c = Palette::new(dark, accent, self.tint);
+        let (top, bottom, ink) = match (self.finish, dark) {
+            (Finish::Classic, _) => return c,
+            (Finish::Aurora, false) => (0xf3faff, 0xe5edff, 0x142442),
+            (Finish::Aurora, true) => (0x162644, 0x0b1226, 0xf2f7ff),
+            (Finish::Sunset, false) => (0xfff8ef, 0xffebed, 0x382134),
+            (Finish::Sunset, true) => (0x362039, 0x1d1328, 0xfff6f5),
+        };
+        c.text = rgb(ink);
+        c.dim = c.text.alpha(if dark { 0.76 } else { 0.73 });
+        c.faint = c.text.alpha(if dark { 0.54 } else { 0.53 });
+        c.card = Color::WHITE.alpha(if dark { 0.085 } else { 0.61 });
+        c.track = c.text.alpha(if dark { 0.15 } else { 0.095 });
+        c.well = c.text.alpha(if dark { 0.079 } else { 0.055 });
+        c.line = c.text.alpha(0.115);
+        c.rim = Color::WHITE.alpha(if dark { 0.27 } else { 0.87 });
+        c.tint = (rgb(top).alpha(c.tint.0.a), rgb(bottom).alpha(c.tint.1.a));
+        c.solid = rgb(top).mix(rgb(bottom), 0.55);
+        c
+    }
+}
+
 impl Default for Look {
     fn default() -> Self {
         Self {
             theme: Theme::Dark,
+            finish: Finish::Aurora,
             glass: Glass::Live,
             tint: 0.62,
             accent: String::new(),
@@ -780,5 +808,26 @@ mod tests {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+}
+
+#[test]
+fn glass_finish_keeps_old_theme_accent_and_tint() {
+    let mut c = Config::parse("[look]\ntheme='light'\ntint=0.52\naccent='1288ff'\n");
+    assert_eq!(c.look.finish, Finish::Aurora);
+    assert_eq!((c.look.theme, c.look.tint, c.look.accent.as_str()), (Theme::Light, 0.52, "1288ff"));
+    for &finish in Finish::ALL {
+        c.look.finish = finish;
+        assert_eq!(Config::parse(&toml::to_string(&c).unwrap()).look, c.look);
+        for dark in [true, false] {
+            let accent = crate::color::rgb(0x1288ff);
+            let a = c.look.palette(dark, accent);
+            let old = crate::color::Palette::new(dark, accent, 0.52);
+            assert_eq!((a.tint.0.a, a.tint.1.a, a.accent), (old.tint.0.a, old.tint.1.a, old.accent));
+            assert!(a.text.contrast(a.solid) > 7.);
+            if finish == Finish::Classic {
+                assert_eq!(a.tint, old.tint);
+            }
+        }
     }
 }

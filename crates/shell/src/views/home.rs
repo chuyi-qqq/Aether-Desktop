@@ -1,6 +1,7 @@
 // Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! Home tools, the calendar and the media player have separate Dock entry points.
 use super::bar::{greeting, music_color};
+use super::finish::Tone;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;
@@ -34,9 +35,28 @@ fn agenda_height(st: &State) -> f32 {
     st.agenda_items(st.day).take(4).count().max(1) as f32 * 40.
 }
 
+const SCENERY_EXTRA: f32 = 78.;
+
+fn calendar_inner(st: &State) -> f32 {
+    34. + 22. + weeks(st) as f32 * 40. + 8. + agenda_height(st) + 8. + 40.
+}
+
+fn scenic(st: &State) -> bool {
+    use smooth_core::config::{Finish, Glass};
+    st.cfg.look.finish != Finish::Classic && st.look.transparency && st.cfg.look.glass != Glass::Solid
+}
+
 pub fn calendar_size(st: &State, ctx: Ctx) -> (f32, f32) {
-    let h = 2. * PAD + 34. + 22. + weeks(st) as f32 * 40. + 8. + agenda_height(st) + 8. + 40.;
-    (376., h.min(ctx.h - 24.))
+    let h = 2. * PAD + calendar_inner(st);
+    let mut height = h;
+    if scenic(st) {
+        let proposed = (376., h + SCENERY_EXTRA);
+        let room = crate::layout::popover(st, ctx, rect(0., 0., 1., 1.), proposed);
+        if room.h >= proposed.1 && room.w >= proposed.0 {
+            height = proposed.1;
+        }
+    }
+    (376., height.min(ctx.h - 24.))
 }
 
 pub fn draw_calendar(ui: &mut Ui) {
@@ -156,7 +176,8 @@ pub(super) fn media(ui: &mut Ui, r: Rect) {
     let Some(t) = &st.track else { return };
     let tint = music_color(st);
     let open = player_target(st, &t.app);
-    ui.p.fill_gradient(r, 18.0, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.07))], true);
+    let radius = if ui.styled() && r == ui.p.area() { super::radius(&What::Player, r.h) } else { 18. };
+    ui.p.fill_gradient(r, radius, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.07))], true);
     let mut a = r.inset(12.0, 12.0);
     if r.h < 100. {
         let cover = a.cut_left(38.);
@@ -180,6 +201,10 @@ pub(super) fn media(ui: &mut Ui, r: Rect) {
         return;
     }
     let cover = a.cut_left(92.0);
+    if ui.styled() {
+        ui.p.fill(cover.offset(0., 3.), 14., c.text.alpha(0.085));
+        ui.p.stroke(cover.inset(-1., -1.), 14., 1., smooth_core::color::Color::WHITE.alpha(0.4));
+    }
     match &st.cover {
         Some(k) => ui.p.image(&k.1, cover, 13.0, 1.0),
         None => {
@@ -214,10 +239,13 @@ pub(super) fn media(ui: &mut Ui, r: Rect) {
     if t.duration > 0.0 {
         let line = rect(a.x, a.y + 3.0, a.w, 14.0);
         let bar = rect(line.x, line.cy() - 2.0, line.w, 4.0);
-        let v = (now / t.duration) as f32;
+        let v = ((now / t.duration) as f32).clamp(0., 1.);
         ui.p.fill(bar, 2.0, c.track);
         ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(4.0), 4.0), 2.0, tint);
         if t.can_seek {
+            if ui.styled() {
+                ui.p.circle(bar.x + bar.w * v, bar.cy(), 6.5, smooth_core::color::Color::WHITE);
+            }
             ui.p.circle(bar.x + bar.w * v, bar.cy(), 5.0, tint.mix(c.text, 0.3));
             let s = ui.spot(line, tr("Position"), 0.0, Act::Slide(Slide::Seek));
             s.role = Role::Slider;
@@ -316,7 +344,19 @@ pub fn focus(ui: &mut Ui) {
     ui.text(status, head, 16., 600, c.text);
     let mut actions = a.cut_bottom(36.);
     a.cut_bottom(12.);
-    ui.p.fill(a, 16., c.accent.alpha(0.11));
+    if ui.styled() {
+        ui.slab(a, 16., c.card);
+        let ink = ui.ink(if paused {
+            Tone::Amber
+        } else if ended {
+            Tone::Mint
+        } else {
+            Tone::Iris
+        });
+        ui.p.fill(a, 16., ink.alpha(0.08));
+    } else {
+        ui.p.fill(a, 16., c.accent.alpha(0.11));
+    }
     let mut info = a.inset(14., 0.);
     let icon = info.cut_left(46.);
     let left = t.left().as_secs_f32();
@@ -398,6 +438,15 @@ pub fn todos(ui: &mut Ui) {
         }
         ui.center(&title, rect, 12.5, if on { 600 } else { 400 }, if on { ui.c.text } else { ui.c.dim });
         ui.spot(rect, &title, 9., Act::PendingOnly(pending)).role = Role::Toggle(on);
+    }
+    if ui.styled() && !st.todos.is_empty() && ui.p.measure(tr("To do"), 16., 600) + 38. < head.w {
+        let meter = head.cut_left(28.);
+        let done = st.todos.len() - n;
+        ui.p.ring(meter.cx(), meter.cy(), 10., 3., done as f32 / st.todos.len() as f32, ui.ink(Tone::Mint), ui.c.track);
+        if n == 0 {
+            ui.p.icon(g::CHECK, meter, 11., ui.ink(Tone::Mint));
+        }
+        head.cut_left(5.);
     }
     ui.text(tr("To do"), head, 16., 600, ui.c.text);
     a.cut_top(10.);
@@ -518,6 +567,13 @@ pub fn body(ui: &mut Ui, list: Option<Tab>) {
             let active = st.timer.as_ref().and_then(|_| st.focus_index());
             for (i, t) in st.todos.iter().enumerate().filter(|(_, t)| !pending || !t.done) {
                 let mut r = a.cut_top(h);
+                if ui.styled() && !t.done {
+                    let row = r.inset(0., 2.);
+                    ui.slab(row, 11., c.card);
+                    if active == Some(i) {
+                        ui.p.fill(row, 11., ui.ink(Tone::Iris).alpha(0.115));
+                    }
+                }
                 let delete = r.cut_right(32.).center(28., 28.);
                 let target = (!t.done && (st.timer.is_none() || active == Some(i))).then(|| r.cut_right(36.).center(32., 30.));
                 let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
@@ -544,7 +600,20 @@ pub fn body(ui: &mut Ui, list: Option<Tab>) {
                     spot.tip = Some(label);
                 }
                 ui.icon_button(delete, g::CLOSE, tr("Delete"), Act::TodoDelete(i));
-                ui.text(&t.text, r, 13.0, 400, if t.done { c.faint } else { c.text });
+                let ink = if t.done {
+                    if ui.styled() {
+                        c.dim
+                    } else {
+                        c.faint
+                    }
+                } else {
+                    c.text
+                };
+                ui.text(&t.text, r, 13., 400, ink);
+                if ui.styled() && t.done && ui.p.sees(r) {
+                    let width = ui.p.measure(&t.text, 13., 400).min(r.w);
+                    ui.p.fill(rect(r.x, r.cy(), width, 1.), 0.5, c.dim);
+                }
             }
         }
         Tab::Notes => {
@@ -570,7 +639,25 @@ fn calendar(ui: &mut Ui, mut a: Rect, full_month: bool) {
     let (st, c) = (ui.st, ui.c);
     let monday = st.cfg.general.week_starts_monday;
     let today = st.today();
-    let mut head = a.cut_top(34.0);
+    let framed = scenic(st) && a.h + 0.01 >= calendar_inner(st) + SCENERY_EXTRA && (a.w - 340.).abs() < 0.1;
+    let mut head = if framed {
+        let mut banner = a.cut_top(104.);
+        super::finish::landscape(ui, banner);
+        a.cut_top(8.);
+        banner = banner.inset(12., 6.);
+        let mut controls = banner.cut_top(34.);
+        let arrows = if today == st.day { 60. } else { 128. };
+        ui.slab(rect(controls.right() - arrows, controls.y + 2., arrows, 30.), 13., c.card);
+        banner.cut_left(2.);
+        let day = st.day.d.to_string();
+        let w = (ui.p.measure(&day, 34., 650) + 8.).ceil();
+        ui.text(&day, banner.cut_left(w), 34., 650, c.text);
+        ui.text(weekday_short(st.day.weekday()), banner.cut_left(52.), 14., 600, c.text);
+        controls.cut_left(2.);
+        controls
+    } else {
+        a.cut_top(34.)
+    };
     let step = |n: i64| Act::Day(if full_month { st.day.add_months(n as i32) } else { st.day.add(n * 7) });
     ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::RIGHT, tr("Later"), step(1));
     ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::LEFT, tr("Earlier"), step(-1));
@@ -587,7 +674,15 @@ fn calendar(ui: &mut Ui, mut a: Rect, full_month: bool) {
     let first = if full_month { smooth_core::date::Date::new(st.day.y, st.day.m, 1) } else { st.day }.week_start(monday);
     let names = a.cut_top(22.0).columns(7, 4.0);
     for (i, r) in names.into_iter().enumerate() {
-        ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, 11.5, 400, c.faint);
+        let weekday = first.add(i as i64).weekday();
+        let ink = if !ui.styled() {
+            c.faint
+        } else if weekday >= 5 {
+            ui.ink(Tone::Rose)
+        } else {
+            c.dim
+        };
+        ui.center(weekday_short(weekday).trim_end_matches('.'), r, 11.5, if ui.styled() { 550 } else { 400 }, ink);
     }
     let entry = a.cut_bottom(40.);
     a.cut_bottom(8.);
@@ -600,7 +695,7 @@ fn calendar(ui: &mut Ui, mut a: Rect, full_month: bool) {
             let on = d == st.day;
             let q = r.center(36., r.h.min(36.));
             if on {
-                ui.p.fill(q, 12.0, c.accent);
+                ui.accent_tile(q, 12.);
             } else if d == today {
                 ui.p.stroke(q, 12.0, 1.5, c.accent);
             }
@@ -608,6 +703,8 @@ fn calendar(ui: &mut Ui, mut a: Rect, full_month: bool) {
                 c.on_accent
             } else if full_month && d.m != st.day.m {
                 c.faint
+            } else if ui.styled() && d.weekday() >= 5 {
+                ui.ink(Tone::Rose)
             } else {
                 c.text
             };
@@ -652,5 +749,33 @@ pub fn agenda(ui: &mut Ui) {
         if !place.is_empty() && r.w - w > 60.0 {
             ui.text(place, rect(r.x + w + 10.0, r.y, r.w - w - 18.0, r.h), 12.0, 400, c.faint);
         }
+    }
+}
+
+#[cfg(test)]
+mod calendar_tests {
+    use super::*;
+    use smooth_core::config::{Finish, Glass};
+
+    #[test]
+    fn banner_never_takes_space_from_the_agenda() {
+        let mut st = crate::render::demo(false, None, None);
+        st.month = true;
+        let large = Ctx { w: 1600., h: 950., tools: true, apps: 5, monitor: 1 };
+        let base = 2. * PAD + calendar_inner(&st);
+        assert_eq!(calendar_size(&st, large).1, base + SCENERY_EXTRA);
+        let small = Ctx { h: base + SCENERY_EXTRA + 24., ..large };
+        assert_eq!(calendar_size(&st, small).1, base);
+        assert_eq!(calendar_size(&st, Ctx { w: 355., ..large }).1, base);
+        st.cfg.look.finish = Finish::Sunset;
+        assert_eq!(calendar_size(&st, large).1, base + SCENERY_EXTRA);
+        st.look.transparency = false;
+        assert_eq!(calendar_size(&st, large).1, base);
+        st.look.transparency = true;
+        st.cfg.look.glass = Glass::Solid;
+        assert_eq!(calendar_size(&st, large).1, base);
+        st.cfg.look.glass = Glass::Live;
+        st.cfg.look.finish = Finish::Classic;
+        assert_eq!(calendar_size(&st, large).1, base);
     }
 }

@@ -1,10 +1,10 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! What typing in Start finds.
 use crate::state::*;
 use crate::ui::g;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
-use smooth_core::{calc, quickadd, search};
+use smooth_core::{quick_tools, quickadd, search};
 
 /// Pages of Windows settings people look for, with words they might type.
 const PAGES: &[(&str, &str, char)] = &[
@@ -95,17 +95,96 @@ pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
     h
 }
 
-/// Everything that can be answered at once. Files arrive later, from `file_hit`.
+pub fn local(tools: bool, query: &str, hits: &[Hit]) -> bool {
+    tools || query.trim_start().starts_with(['=', '＝']) || hits.first().is_some_and(|h| matches!(h.act, Act::Copy(_)))
+}
+
+pub fn sample_draft(sample: &str) -> smooth_core::edit::TextBox {
+    let mut draft = smooth_core::edit::TextBox::new(sample);
+    // Select the part people normally change and leave the units in place.
+    if sample.starts_with('#') {
+        draft.select_all();
+    } else {
+        let start = sample.chars().take_while(|c| !c.is_ascii_digit()).count();
+        let length = sample.chars().skip(start).take_while(|c| c.is_ascii_digit() || matches!(c, '.' | '-')).count();
+        draft.place(start, false);
+        draft.place(start + length, true);
+    }
+    draft
+}
+
+fn examples() -> Vec<Hit> {
+    let zh = smooth_core::i18n::language_code().starts_with("zh");
+    [
+        (tr("Units"), g::REFRESH, if zh { "1.5 公里 转 米" } else { "1.5 km to m" }),
+        (tr("Data rate"), g::SPEED, "100 Mbps → MB/s"),
+        (tr("Date offset"), g::CALENDAR, if zh { "今天 + 30 天" } else { "today + 30 days" }),
+        (tr("Day count"), g::CLOCK, "2027-01-01 → 2027-02-01"),
+        (tr("Colours"), g::BRUSH, "#5683FF"),
+        (tr("Calculate"), g::CALC, "128 × (1 - 15%)"),
+    ]
+    .into_iter()
+    .map(|(title, gl, q)| hit(title, q, IconRef::Glyph(gl), tr("Examples"), Act::QuickTools(Some(q)), 1000))
+    .collect()
+}
+
+fn answers(value: quick_tools::Answer) -> Vec<Hit> {
+    use quick_tools::Answer;
+    let answer = |text: &str, kind, icon| hit(text, "", icon, kind, Act::Copy(text.to_owned()), 1000);
+    let h = match value {
+        Answer::Number(n) => answer(&n, tr("Result"), IconRef::Glyph(g::CALC)),
+        Answer::Quantity(n, u) => {
+            let rate = u.ends_with("bps") || u.ends_with("B/s");
+            let (label, gl) = if rate { (tr("Data rate"), g::SPEED) } else { (tr("Units"), g::REFRESH) };
+            let mut h = answer(&format!("{n} {u}"), label, IconRef::Glyph(gl));
+            h.more.push((g::COPY, tr("Copy number"), Act::Copy(n)));
+            h
+        }
+        Answer::Day(day) => {
+            let mut h = answer(&day.key(), tr("Date offset"), IconRef::Glyph(g::CALENDAR));
+            h.sub = smooth_core::i18n::weekday(day.weekday()).into();
+            h.more.push((g::CALENDAR, tr("Calendar"), Act::Day(day)));
+            h
+        }
+        Answer::Interval(days, end) => {
+            let count = smooth_core::i18n::plural(days.unsigned_abs(), "day", "days");
+            let title = if days < 0 { format!("-{count}") } else { count };
+            let mut h = answer(&title, tr("Day count"), IconRef::Glyph(g::CLOCK));
+            h.sub = end.key();
+            h.more.push((g::COPY, tr("Copy number"), Act::Copy(days.to_string())));
+            h.more.push((g::CALENDAR, tr("Calendar"), Act::Day(end)));
+            h
+        }
+        Answer::Colour(c) => {
+            let hex = c.hex().to_ascii_uppercase();
+            let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
+            let rgb = format!("rgb({}, {}, {})", byte(c.r), byte(c.g), byte(c.b));
+            let (h, s, l) = c.hsl();
+            let round = |v: f32| (v * 100.).round() / 100.;
+            let hsl = format!("hsl({}, {}%, {}%)", round(h), round(s * 100.), round(l * 100.));
+            return vec![answer(&hex, "HEX", IconRef::Swatch(c)), answer(&rgb, "RGB", IconRef::Swatch(c)), answer(&hsl, "HSL", IconRef::Swatch(c))];
+        }
+    };
+    vec![h]
+}
+
+/// Everything that can be answered at once. File matches arrive later.
 pub fn results(st: &State, query: &str) -> Vec<Hit> {
     let q = query.trim();
-    if q.is_empty() {
+    let tools = st.quick_tools || q.starts_with(['=', '＝']);
+    let input = q.strip_prefix(['=', '＝']).unwrap_or(q).trim();
+    if input.is_empty() {
+        return if tools { examples() } else { vec![] };
+    }
+    if let Some(value) = quick_tools::evaluate(input, st.today(), smooth_platform::util::decimal_comma()) {
+        if tools || !st.apps.iter().any(|app| app.name.eq_ignore_ascii_case(q)) {
+            return answers(value);
+        }
+    }
+    if tools {
         return vec![];
     }
     let mut v = vec![];
-    if let Some(x) = calc::eval(q, smooth_platform::util::decimal_comma()) {
-        let s = calc::show(x);
-        v.push(hit(&s, q, IconRef::Glyph(g::CALC), tr("Result"), Act::Copy(s.replace(' ', "")), 1000));
-    }
     let words: Vec<&str> = q.split_whitespace().collect();
     if let Some(s) = quickadd::timer(q) {
         v.push(hit(&format!("{} {}", tr("Timer"), smooth_core::i18n::exact(s)), "", IconRef::Glyph(g::TIMER), tr("Command"), Act::Timer(s), 990));
@@ -186,7 +265,7 @@ pub fn sort(v: &mut [Hit]) {
 /// Recompute search results after the app list changed, keeping file hits that arrived earlier.
 pub fn refresh(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
     let mut v = results(st, query);
-    if !v.is_empty() {
+    if !v.is_empty() && !local(st.quick_tools, query, &v) {
         v.extend(previous.iter().filter(|h| matches!(h.icon, IconRef::File(_))).cloned());
         sort(&mut v);
     }
@@ -201,6 +280,36 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         st.apps = ["Notepad", "Notion", "Steam", "Calculator"].iter().map(|n| smooth_platform::apps::App { id: n.to_lowercase(), name: n.to_string(), ..Default::default() }).collect();
         st
+    }
+    #[test]
+    fn tools_keep_invalid_queries_local_and_offer_copy_variants() {
+        let mut st = state();
+        let previous = [file_hit(&smooth_platform::files::Hit { name: "test".into(), path: "test".into(), folder: false })];
+        let converted = refresh(&st, "100Mbps 转 MB/s", &previous);
+        assert_eq!(converted.len(), 1);
+        assert!(matches!(&converted[0].act,Act::Copy(t) if t=="12.5 MB/s"));
+        assert!(matches!(&converted[0].more[0].2,Act::Copy(t) if t=="12.5"));
+        assert!(results(&st, "=abc").is_empty());
+        assert!(results(&st, "＝abc").is_empty());
+        assert_eq!(sample_draft("今天 + 30 天").selected(), "30");
+        assert_eq!(sample_draft("1.5 公里 转 米").selected(), "1.5");
+        assert_eq!(sample_draft("2027-01-01 → 2027-02-01").selected(), "2027-01-01");
+        assert_eq!(sample_draft("#5683FF").selected(), "#5683FF");
+        st.apps[0].name = "Today".into();
+        assert!(matches!(results(&st, "Today")[0].act, Act::Launch(_)));
+        assert_eq!(results(&st, "=").len(), 6);
+        st.quick_tools = true;
+        for q in ["notepad", "1 kg to m", "timer 10", "yt songs", "1+", "https://example.com"] {
+            assert!(refresh(&st, q, &previous).is_empty(), "{q}");
+        }
+        for h in results(&st, "") {
+            let Act::QuickTools(Some(sample)) = h.act else { panic!() };
+            assert!(matches!(results(&st, sample)[0].act, Act::Copy(_)), "{sample}");
+        }
+        let colours = results(&st, "#0f0");
+        assert_eq!(colours.iter().map(|h| h.title.as_str()).collect::<Vec<_>>(), ["#00FF00", "rgb(0, 255, 0)", "hsl(120, 100%, 50%)"]);
+        let d = results(&st, "2028-02-28+1天");
+        assert!(matches!(d[0].more[0].2,Act::Day(day) if day.key()=="2028-02-29"));
     }
     #[test]
     fn the_obvious_answer_comes_first() {

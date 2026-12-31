@@ -282,6 +282,7 @@ pub enum Act {
     Submit(Field),
     Slide(Slide),
     Result(usize),
+    QuickTools(Option<&'static str>),
     Session(Session),
     Wifi(bool),
     RefreshWifi,
@@ -317,6 +318,7 @@ pub enum Act {
 #[derive(Clone, Debug, PartialEq)]
 pub enum IconRef {
     Glyph(char),
+    Swatch(Color),
     App(String),
     File(String),
 }
@@ -486,6 +488,7 @@ pub struct State {
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
+    pub quick_tools: bool,
     /// What the list of copied things shows, and which part of them.
     pub clips: Vec<u64>,
     pub sort: Sort,
@@ -543,7 +546,7 @@ impl State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();
         State {
-            pal: Palette::new(true, accent, cfg.look.tint),
+            pal: cfg.look.palette(true, accent),
             cfg,
             look,
             accent,
@@ -616,6 +619,7 @@ impl State {
             drafts: Default::default(),
             field: None,
             results: vec![],
+            quick_tools: false,
             clips: vec![],
             sort: Sort::All,
             selected: 0,
@@ -657,6 +661,12 @@ impl State {
     }
     pub fn clock(&self, minutes: i64) -> String {
         smooth_core::date::clock(minutes, self.h24())
+    }
+    pub fn searching(&self) -> bool {
+        self.quick_tools || !self.draft(Field::Search).trim().is_empty()
+    }
+    pub fn local_results(&self) -> bool {
+        crate::search::local(self.quick_tools, self.draft(Field::Search), &self.results)
     }
     pub fn draft(&self, f: Field) -> &str {
         self.drafts.get(&f).map_or("", |t| t.text.as_str())

@@ -604,6 +604,7 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Look => {
             l.section(tr("Glass"));
+            finishes(l);
             l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
             l.pick(
                 tr("Background"),
@@ -848,6 +849,8 @@ fn rows(l: &mut List, p: Page) {
                 ("ChissaQAQ / TaskbarLyrics", "轻量任务栏歌词与时间轴处理参考", "ChissaQAQ/TaskbarLyrics"),
                 ("TixXin / Fuyu", "网易云时间轴同步与暂停处理参考", "TixXin/Fuyu"),
                 ("apoint123 / InfLink-rs", "网易云媒体会话与进度桥接", "apoint123/inflink-rs"),
+                ("amnweb / YASB", "状态栏组件与配色参考", "amnweb/yasb"),
+                ("Flow Launcher", "启动器搜索和结果布局参考", "Flow-Launcher/Flow.Launcher"),
                 ("eythaann / Seelen UI", "桌面组件独立配置的设计参考", "eythaann/Seelen-UI"),
                 ("leemadov / OpenDock", "Dock 分组、图标与悬停交互参考", "leemadov/OpenDock"),
             ] {
@@ -855,6 +858,32 @@ fn rows(l: &mut List, p: Page) {
             }
             l.note("完整作者、依赖、设计参考与接口文档见发行包中的 CREDITS.md。");
         }
+    }
+}
+
+fn finishes(l: &mut List) {
+    use smooth_core::color::rgb;
+    let label = tr("Glass style");
+    let w = ((l.a.w - 2. * ROW_PAD) * 0.73).min(375.);
+    let Some(mut q) = l.row(label, "", w) else { return };
+    let ui = &mut l.ui;
+    let c = ui.c;
+    let items = [(Finish::Aurora, tr("Aurora"), 0x42dcca, 0x6757e7), (Finish::Sunset, tr("Sunset"), 0xffb153, 0xd84580), (Finish::Classic, tr("Classic"), 0xb8c5d9, 0x536682)];
+    for ((style, name, a, b), r) in items.into_iter().zip(q.cut_right(w).inset(0., 5.).columns(3, 5.)) {
+        let on = ui.st.cfg.look.finish == style;
+        ui.p.fill(r, 10., if on { c.raised } else { c.well });
+        if on {
+            ui.p.stroke(r, 10., 1.5, c.accent);
+        }
+        let mut line = r.center((ui.p.measure(name, 12.5, 600) + 27.).min(r.w - 10.), r.h);
+        let chip = line.cut_left(19.).center(18., 18.);
+        ui.p.fill_gradient(chip, 9., &[(0., rgb(a)), (1., rgb(b))], true);
+        line.cut_left(6.);
+        ui.text(name, line, 12.5, if on { 600 } else { 450 }, c.text);
+        let s = ui.spot(r, name, 10., Act::Set(Rc::new(move |cfg| cfg.look.finish = style)));
+        s.role = Role::Radio(on);
+        s.detail = label.into();
+        s.tip = Some(name.into());
     }
 }
 

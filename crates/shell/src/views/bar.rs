@@ -1,5 +1,6 @@
 // Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! The bar: the islands and the pill at rest.
+use super::finish::Tone;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
@@ -86,7 +87,7 @@ pub fn completion(ui: &mut Ui) {
 pub fn draw(ui: &mut Ui, i: Island) {
     let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);
     let sh = ui.p.shared();
-    if !(i == Island::Status && st.cfg.bar.dual()) {
+    if !ui.styled() && !(i == Island::Status && st.cfg.bar.dual()) {
         let a = ui.p.area();
         let sheen = if c.dark { smooth_core::color::rgb(0xc6dcff) } else { Color::WHITE };
         let top = if c.dark { 0.085 } else { 0.15 };
@@ -327,16 +328,39 @@ fn workspace(f: &mut Flow, st: &State) {
             let count = pending > 0;
             let c = ui.c;
             let hit = r.center(cell, cell);
-            if active {
+            let styled = ui.styled();
+            let ink = if styled {
+                let tone = match panel {
+                    What::Clips => Tone::Ocean,
+                    What::Focus => Tone::Iris,
+                    _ => Tone::Mint,
+                };
+                let fg = ui.ink(tone);
+                let tile = hit.inset(4., 4.);
+                if active {
+                    ui.accent_tile(tile, 11.);
+                    c.on_accent
+                } else {
+                    ui.slab(tile, 11., c.card);
+                    ui.p.fill(tile, 11., fg.alpha(0.075));
+                    fg
+                }
+            } else if active {
                 ui.p.fill(hit.inset(2., 2.), 12., c.accent.alpha(0.16));
-            }
-            ui.p.icon(icon, hit, cell * 0.5, if active { c.accent } else { c.text });
+                c.accent
+            } else {
+                c.text
+            };
+            ui.p.icon(icon, hit, cell * if styled { 0.46 } else { 0.5 }, ink);
             if ended || paused {
                 let badge = rect(hit.right() - 15., hit.y, 15., 15.);
                 ui.p.circle(badge.cx(), badge.cy(), 7.5, c.accent);
                 ui.p.icon(if ended { g::CHECK } else { g::PAUSE }, badge, 9., c.on_accent);
             }
             if count {
+                if styled {
+                    ui.p.circle(hit.right() - 6., hit.y + 6., 4.7, c.solid);
+                }
                 ui.p.circle(hit.right() - 6., hit.y + 6., 3.2, c.accent);
             }
             let s = ui.spot(hit, title, 10., Act::Toggle(panel));
@@ -373,7 +397,16 @@ fn performance(f: &mut Flow, st: &State) {
             let tint = smooth_core::color::rgb(if c.dark { light } else { COLORS[i] });
             let mut a = r.inset(6., (r.h * 0.14).round());
             let mut label_area = a.cut_top(17.);
-            ui.text(label, label_area.cut_left(27.), 10.7, 600, c.text.alpha(0.83));
+            let ink = if ui.styled() {
+                ui.ink(match i {
+                    0 => Tone::Ocean,
+                    1 => Tone::Iris,
+                    _ => Tone::Rose,
+                })
+            } else {
+                c.text.alpha(0.83)
+            };
+            ui.text(label, label_area.cut_left(27.), 10.7, 600, ink);
             ui.right(&v, label_area, 11.8, 650, c.text);
             a.cut_top(2.);
             let mut chart = [0.; 24];
@@ -390,6 +423,9 @@ fn performance(f: &mut Flow, st: &State) {
                     let left = (24 - count) as f32 * a.w / 23.;
                     a.cut_left(left);
                     ui.p.chart(a, &chart[24 - count..], 1.5, tint, i != 1);
+                    if ui.styled() {
+                        ui.p.circle(a.right(), a.bottom() - chart[23] * a.h, 2.1, tint);
+                    }
                 }
             }
         });
@@ -473,8 +509,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, header: bool) {
                         ui.center(name, a.cut_left(32.), 12., 550, c.text);
                     }
                     let badge = a.center(23., 21.);
-                    ui.p.fill(badge, 6., c.text.alpha(0.105));
-                    ui.center(input.mode, badge, if input.mode.len() == 2 { 11. } else { 13. }, 600, c.text);
+                    ui.p.fill(badge, 6., if ui.styled() { c.accent.alpha(0.145) } else { c.text.alpha(0.105) });
+                    ui.center(input.mode, badge, if input.mode.len() == 2 { 11. } else { 13. }, 600, if ui.styled() { ui.ink(Tone::Ocean) } else { c.text });
                     let s = ui.spot(r, "切换输入法", 9., Act::Open(What::Menu(Menu::Input)));
                     s.detail = format!("{} · {}", selected.map_or("Windows 输入法", |p| p.name.as_str()), input.mode);
                     s.tip = Some(format!("{} · 单击选择输入法或中英文 · 中键轮换 · 右键设置", s.detail));
@@ -535,6 +571,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, header: bool) {
             let dw = f.sh.measure(&date, 11.0, 450, None).0;
             let tw = f.sh.measure(&clock, 13.0, 650, None).0;
             f.add((tw.max(dw).ceil() + 10.0).max(62.0), |ui, r| {
+                if ui.styled() {
+                    ui.slab(r.center(r.w, (r.h - 10.).clamp(34., 44.)), 11., c.card);
+                }
                 ui.center(&clock, rect(r.x, r.cy() - 16.5, r.w, 18.0), 13.0, 650, c.text);
                 ui.center(&date, rect(r.x, r.cy() + 0.5, r.w, 16.0), 11.0, 450, c.dim);
                 let s = ui.spot(r, "日历与日程", 11.0, Act::Toggle(What::Calendar));
@@ -745,6 +784,11 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             let name = st.app_name(&t.id);
             let on = t.windows.contains(&st.active);
             let alert = st.alert(t);
+            if ui.styled() && (on || alert) {
+                let plate = r.inset(1., 4.);
+                ui.slab(plate, 12., c.card);
+                ui.p.fill(plate, 12., if alert { c.warn.alpha(0.23) } else { c.accent.alpha(0.11) });
+            }
             let open = if t.windows.is_empty() { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows")) };
             let s = ui.spot(r, &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));
             s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
@@ -940,6 +984,10 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
             });
             f.gap(6.0);
             f.add(36.0, |ui, r| {
+                if ui.styled() && t.can_toggle {
+                    let d = (r.h - 8.).min(34.);
+                    ui.slab(r.center(d, d), d * 0.5, c.card);
+                }
                 if animate {
                     ui.out.wave = Some((r.center(26.0, 20.0), music_color(st)));
                 } else if t.can_toggle {

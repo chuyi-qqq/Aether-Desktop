@@ -19,6 +19,8 @@ Aether Desktop\
   v0.5.0-preview.4\体验版\Aether.exe
   v0.5.0-preview.5\体验版\Aether.exe
   v0.5.0-preview.6\体验版\Aether.exe
+  v0.5.0-preview.7\体验版\Aether.exe
+  v0.5.0-preview.8\体验版\Aether.exe
 ```
 
 如果旧版的程序直接放在解压根目录，或两版目录层级不同，已开启自启的用户应在旧版退出前关闭旧版自启，在新版正常运行后重新开启。旧版已按上图存放且自启有效时，请保留它的自启设置。

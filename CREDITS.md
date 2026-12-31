@@ -1,6 +1,18 @@
 # Aether Desktop · 来源与致谢
 
-Aether Desktop 0.5.0-preview.6 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
+Aether Desktop 0.5.0-preview.8 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
+
+## preview.8 的视觉设计参考
+
+感谢 [amnweb / YASB](https://github.com/amnweb/yasb) 对状态栏组件和主题的探索、[eythaann / Seelen UI](https://github.com/eythaann/Seelen-UI) 的桌面自定义设计、[Flow Launcher](https://github.com/Flow-Launcher/Flow.Launcher) 的搜索交互，以及 [zhiyiYo / PyQt-Fluent-Widgets](https://github.com/zhiyiYo/PyQt-Fluent-Widgets) 的 Fluent 控件示例。这些项目仅供设计参考。新增的玻璃风格、图形与日历山景由本项目独立绘制，未引入上述项目的源码、美术资源或运行时。
+
+## 开始菜单速算的设计参考
+
+- 感谢 Microsoft 与 [PowerToys Run 贡献者](https://github.com/MicrosoftDocs/windows-dev-docs/blob/docs/hub/powertoys/run.md) 公开启动器内计算、转换与结果操作的用法。
+- 感谢 sharkdp 与 [Numbat 贡献者](https://github.com/sharkdp/numbat) 提供带单位的表达式和单位换算示例。
+- 感谢 Flow Launcher 社区的 [Color 插件](https://github.com/Flow-Launcher/Flow.Launcher.Plugin.Color) 展示如何在搜索结果中预览颜色、选择输出格式。
+
+这些项目提供交互设计参考。速算基于现有 Rust 组件独立实现，没有引入上述项目的代码、图标或二进制文件。
 
 ## 实际沿用的源码
 

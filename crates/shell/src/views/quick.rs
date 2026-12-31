@@ -1,6 +1,7 @@
 // Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
 //! Quick settings: what the status island grows into.
 use super::bar::{battery_glyph, net_glyph, percent, volume_glyph};
+use super::finish::Tone;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::i18n::tr;
@@ -401,17 +402,47 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
 #[allow(clippy::too_many_arguments)]
 fn wide(ui: &mut Ui, r: Rect, glyph: char, title: &str, sub: &str, on: bool, act: Act, more: Option<Act>) {
     let c = ui.c;
-    ui.p.fill(r, 17.0, if on { c.accent.alpha(0.24) } else { c.card });
+    let tone = match glyph {
+        g::BLUETOOTH => Tone::Iris,
+        g::SPEAKER | g::HEADPHONES => Tone::Mint,
+        g::SPEED | g::LEAF => Tone::Amber,
+        _ => Tone::Ocean,
+    };
+    let ink = ui.ink(tone);
+    if ui.styled() {
+        ui.slab(r, 17., c.card);
+        if on {
+            ui.p.fill(r, 17., ink.alpha(if c.dark { 0.15 } else { 0.11 }));
+            ui.p.stroke(r, 17., 1. / ui.p.scale, ink.alpha(0.27));
+        }
+    } else {
+        ui.p.fill(r, 17., if on { c.accent.alpha(0.24) } else { c.card });
+    }
     let s = ui.spot(r, &format!("{title}: {sub}"), 17.0, act);
     s.role = Role::Toggle(on);
     let mut a = r.inset(11.0, 0.0);
     let i = a.cut_left(36.0).center(36.0, 36.0);
-    ui.p.circle(i.cx(), i.cy(), 18.0, if on { c.accent } else { c.track });
-    ui.p.icon(glyph, i, 16.0, if on { c.on_accent } else { c.text });
+    if ui.styled() {
+        ui.p.fill(i, 12., if on { ink } else { c.track });
+        let fg = if !on {
+            c.dim
+        } else if c.dark {
+            smooth_core::color::rgb(0x0d172e)
+        } else {
+            smooth_core::color::Color::WHITE
+        };
+        ui.p.icon(glyph, i, 17., fg);
+    } else {
+        ui.p.circle(i.cx(), i.cy(), 18.0, if on { c.accent } else { c.track });
+        ui.p.icon(glyph, i, 16.0, if on { c.on_accent } else { c.text });
+    }
     a.cut_left(10.0);
     if let Some(m) = more {
         let b = a.cut_right(22.0);
-        ui.p.icon(g::RIGHT, b, 11.0, c.dim);
+        if ui.styled() {
+            ui.p.fill(rect(b.x - 2., b.cy() - 10., 1., 20.), 0.5, c.line);
+        }
+        ui.p.icon(g::RIGHT, b.offset(if ui.styled() { 3. } else { 0. }, 0.), 11.0, c.dim);
         ui.spot(rect(b.x - 6.0, r.y, r.right() - b.x + 6.0, r.h), &format!("{title}: {}", tr("more")), 17.0, m);
     }
     ui.text(title, rect(a.x, a.cy() - 18.0, a.w, 18.0), 13.0, 600, c.text);
@@ -421,8 +452,26 @@ fn wide(ui: &mut Ui, r: Rect, glyph: char, title: &str, sub: &str, on: bool, act
 fn small(ui: &mut Ui, r: Rect, glyph: char, label: &str, on: Option<bool>, act: Act) {
     let c = ui.c;
     let lit = on == Some(true);
-    ui.p.fill(r, 15.0, if lit { c.accent } else { c.card });
-    ui.p.icon(glyph, rect(r.x, r.y + if r.h < 58. { 2. } else { 9. }, r.w, 24.0), 17.0, if lit { c.on_accent } else { c.text });
+    let tone = match glyph {
+        g::BELL | g::NIGHT => Tone::Amber,
+        g::FOCUS | g::CAST => Tone::Iris,
+        g::BRUSH | g::PICKER => Tone::Rose,
+        g::PICTURE => Tone::Mint,
+        _ => Tone::Ocean,
+    };
+    if lit {
+        ui.accent_tile(r, 15.);
+    } else {
+        ui.slab(r, 15., c.card);
+    }
+    let ink = if lit {
+        c.on_accent
+    } else if ui.styled() {
+        ui.ink(tone)
+    } else {
+        c.text
+    };
+    ui.p.icon(glyph, rect(r.x, r.y + if r.h < 58. { 2. } else { 9. }, r.w, 24.0), if ui.styled() { 19. } else { 17. }, ink);
     ui.center(label, rect(r.x + 3.0, r.bottom() - if r.h < 58. { 19. } else { 25. }, r.w - 6.0, 16.0), 10.8, 400, if lit { c.on_accent } else { c.dim });
     let s = ui.spot(r, label, 15.0, act);
     match glyph {
@@ -559,6 +608,9 @@ fn controls(ui: &mut Ui, mut a: Rect, scroll: bool) {
     ui.slider(volume, if st.sound.muted { 0.0 } else { st.sound.volume }, Some(volume_glyph(st)), tr("Volume"), Slide::Volume);
     a.cut_top(10.0);
 
+    if ui.styled() {
+        ui.slab(button, 14., c.card);
+    }
     let label = tr("Volume mixer");
     let toggle = ui.icon_button(button, if st.mixer { g::UP } else { g::DOWN }, label, Act::Mixer);
     toggle.role = Role::Toggle(st.mixer);
