@@ -504,16 +504,83 @@ pub fn focus(ui: &mut Ui) {
 }
 
 fn todo_entry(ui: &mut Ui, mut row: Rect) {
+    if ui.st.editing_todo.is_some() {
+        let save = row.cut_right(36.);
+        let cancel = row.cut_right(36.);
+        if ui.st.deleted_todo.is_some() {
+            ui.icon_button(row.cut_right(36.).center(32., 32.), g::UNDO, tr("Undo delete"), Act::TodoUndo).tip = Some(tr("Undo delete").into());
+        }
+        row.cut_right(6.);
+        ui.field(row, Field::RenameTodo, tr("Edit task"), Some(g::EDIT), 13.);
+        ui.icon_button(cancel.center(32., 32.), g::CLOSE, tr("Cancel"), Act::CancelEdit).tip = Some(tr("Cancel").into());
+        if !ui.st.draft(Field::RenameTodo).trim().is_empty() {
+            let q = save.center(32., 32.);
+            ui.accent_tile(q, 10.);
+            ui.p.icon(g::CHECK, q, 15., ui.c.on_accent);
+            ui.spot(q, tr("Save"), 10., Act::Submit(Field::RenameTodo)).tip = Some(tr("Save").into());
+        } else {
+            ui.p.icon(g::CHECK, save, 15., ui.c.faint);
+        }
+        return;
+    }
     if ui.st.deleted_todo.is_some() {
         ui.button(row.cut_right(116.), None, tr("Undo delete"), Kind::Normal, Act::TodoUndo);
         row.cut_right(8.);
     }
+    if !ui.st.draft(Field::Todo).trim().is_empty() {
+        let q = row.cut_right(36.).center(32., 32.);
+        row.cut_right(6.);
+        ui.accent_tile(q, 10.);
+        ui.p.icon(g::ADD, q, 15., ui.c.on_accent);
+        ui.spot(q, tr("Add a to-do"), 10., Act::Submit(Field::Todo)).tip = Some(tr("Add a to-do").into());
+    }
     ui.field(row, Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.);
+}
+
+fn progress_header(st: &State, ctx: Ctx) -> bool {
+    st.cfg.look.finish != smooth_core::config::Finish::Classic && ctx.h >= 390. && !st.todos.is_empty()
+}
+
+fn task_progress(ui: &Ui, r: Rect, pending: usize) {
+    let total = ui.st.todos.len();
+    let done = total - pending;
+    let ink = ui.ink(if pending == 0 { Tone::Mint } else { Tone::Ocean });
+    let c = ui.c;
+    ui.slab(r, 15., c.card);
+    if ui.translucent() {
+        ui.p.fill_gradient(r, 15., &[(0., ink.alpha(0.08)), (1., ui.ink(Tone::Mint).alpha(0.22))], true);
+        let x = r.right() - 44.;
+        let y = r.cy() - 3.;
+        for i in 0..14 {
+            let t = i as f32 / 13.;
+            ui.p.circle(x - 78. + t * 64., y + 12. + (t * 5.6).sin() * 6., 1.35, ink.alpha(0.28 + 0.39 * t));
+        }
+        let white = smooth_core::color::Color::WHITE;
+        ui.p.polygon((x, y), &[(-20., 0.), (23., -17.), (8., 19.), (-5., 7.)], ink);
+        ui.p.polygon((x, y), &[(-20., 0.), (23., -17.), (-6., 5.)], white.alpha(0.94));
+        ui.p.polygon((x, y), &[(-6., 5.), (-7., 16.), (0., 11.), (23., -17.)], ink);
+        ui.p.polygon((x, y), &[(-3., 8.), (23., -17.), (8., 19.)], white.alpha(0.55));
+    }
+    let mut left = r.inset(14., 9.);
+    if ui.translucent() {
+        left.cut_right(120.);
+    }
+    let bar = left.cut_bottom(6.);
+    left.cut_bottom(5.);
+    let ratio = format!("{done} / {total}");
+    let number = left.cut_right((ui.p.measure(&ratio, 16., 650) + 4.).min(left.w * 0.6));
+    ui.text(if pending == 0 { tr("All done") } else { tr("Finished") }, left, 13., 550, c.text);
+    ui.right(&ratio, number, 16., 650, ink);
+    ui.p.fill(bar, 3., c.track);
+    if done > 0 {
+        ui.p.fill(rect(bar.x, bar.y, (bar.w * done as f32 / total as f32).max(6.), bar.h), 3., ink);
+    }
 }
 
 pub fn todos_size(st: &State, ctx: Ctx) -> (f32, f32) {
     let list = (st.visible_todos() as f32 * row_height(Tab::Todo)).clamp(90., 288.);
-    (384., (2. * PAD + 32. + 10. + list + 10. + 36.).min(ctx.h - 24.))
+    let extra = if progress_header(st, ctx) { 68. } else { 0. };
+    (384., (2. * PAD + 32. + 10. + list + 10. + 36. + extra).min(ctx.h - 24.))
 }
 
 pub fn todos(ui: &mut Ui) {
@@ -533,7 +600,10 @@ pub fn todos(ui: &mut Ui) {
         ui.center(&title, rect, 12.5, if on { 600 } else { 400 }, if on { ui.c.text } else { ui.c.dim });
         ui.spot(rect, &title, 9., Act::PendingOnly(pending)).role = Role::Toggle(on);
     }
-    if ui.styled() && !st.todos.is_empty() && ui.p.measure(tr("To do"), 16., 600) + 38. < head.w {
+    if progress_header(st, ui.ctx) {
+        a.cut_top(8.);
+        task_progress(ui, a.cut_top(60.), n);
+    } else if ui.styled() && !st.todos.is_empty() && ui.p.measure(tr("To do"), 16., 600) + 38. < head.w {
         let meter = head.cut_left(28.);
         let done = st.todos.len() - n;
         ui.p.ring(meter.cx(), meter.cy(), 10., 3., done as f32 / st.todos.len() as f32, ui.ink(Tone::Mint), ui.c.track);
@@ -548,7 +618,7 @@ pub fn todos(ui: &mut Ui) {
     a.cut_bottom(10.);
     let visible = st.visible_todos();
     if visible == 0 {
-        ui.empty(a, g::TODO, tr("All done"), tr("Write down what you must not forget"));
+        ui.empty(a, g::TODO, if st.todos.is_empty() { tr("Nothing here yet") } else { tr("All done") }, tr("Write down what you must not forget"));
     } else {
         ui.out.body = Some((a, visible as f32 * row_height(Tab::Todo)));
     }
@@ -654,7 +724,7 @@ pub fn body(ui: &mut Ui, list: Option<Tab>) {
             }
             let [more, clear] = a.center(a.w.min(340.0), 28.0).columns(2, 8.0)[..] else { return };
             ui.button(more, None, tr("Show everything"), Kind::Quiet, Act::Open(What::Clips));
-            ui.button(clear, None, tr("Clear everything"), Kind::Quiet, Act::StashClear);
+            ui.button(clear, None, tr("Clear unpinned"), Kind::Quiet, Act::StashClear);
         }
         Tab::Todo => {
             let pending = list == Some(Tab::Todo) && st.pending_only;
@@ -671,8 +741,21 @@ pub fn body(ui: &mut Ui, list: Option<Tab>) {
                 let delete = r.cut_right(32.).center(28., 28.);
                 let target = (!t.done && (st.timer.is_none() || active == Some(i))).then(|| r.cut_right(36.).center(32., 30.));
                 let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
-                let s = ui.spot(hit, &t.text, 10.0, Act::TodoDone(i));
-                s.role = Role::Toggle(t.done);
+                let editing = st.editing_todo == Some(i);
+                if editing {
+                    ui.p.stroke(hit, 10., 1.3, c.accent);
+                }
+                if ui.styled() {
+                    let mut text_hit = hit;
+                    let check = text_hit.cut_left(36.);
+                    ui.spot(check, &t.text, 9., Act::TodoDone(i)).role = Role::Toggle(t.done);
+                    let label = format!("{} · {}", tr("Edit task"), t.text);
+                    let edit = ui.spot(text_hit, &label, 9., Act::EditTodo(i));
+                    edit.tip = Some(label);
+                    ui.p.icon(g::EDIT, r.cut_right(26.), 13., if editing { c.accent } else { c.dim });
+                } else {
+                    ui.spot(hit, &t.text, 10., Act::TodoDone(i)).role = Role::Toggle(t.done);
+                }
                 r.cut_left(8.0);
                 let b = r.cut_left(20.0).center(18.0, 18.0);
                 if t.done {

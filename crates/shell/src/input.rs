@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! The mouse and the keyboard.
 use crate::acts::At;
 use crate::app::{App, Tick};
@@ -980,6 +980,7 @@ impl App {
         }
         match k {
             VK_ESCAPE if menu => return self.close_menu(),
+            VK_ESCAPE if self.st.editing_todo.is_some() => return self.cancel_todo_edit(),
             VK_ESCAPE if searching && self.st.quick_tools && self.st.draft(Field::Search).is_empty() => return self.act(Act::QuickTools(None), self.keyboard()),
             VK_ESCAPE => {
                 match self.st.field {
@@ -1001,7 +1002,7 @@ impl App {
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
             VK_UP | VK_DOWN if menu => return self.step(if k == VK_UP { -1 } else { 1 }),
             VK_UP | VK_DOWN if searching && self.focus.is_none() => {
-                let n = self.st.results.len().min(crate::views::start::ROWS);
+                let n = self.st.result_count();
                 if n > 0 {
                     self.st.selected = (self.st.selected + if k == VK_UP { n - 1 } else { 1 }) % n;
                     self.reveal = true;

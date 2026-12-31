@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! Doing what was asked for.
 use crate::app::{App, Tick};
 use crate::jobs;
@@ -302,6 +302,9 @@ impl App {
                 }
             }
             Act::PendingOnly(pending) => {
+                if pending && self.st.editing_todo.and_then(|i| self.st.todos.get(i)).is_some_and(|t| t.done) {
+                    self.cancel_todo_edit();
+                }
                 self.st.pending_only = pending;
                 self.dirty |= topic::VIEW | topic::LISTS;
             }
@@ -326,6 +329,7 @@ impl App {
             }
 
             Act::Tab(t) => {
+                self.cancel_todo_edit();
                 self.set_field(None);
                 self.st.tab = t;
                 self.dirty |= topic::VIEW;
@@ -334,6 +338,17 @@ impl App {
             Act::StashCopy(id) => self.copy_item(id),
             Act::Sort(s) => self.sort_clips(s),
             Act::Edit(p) => self.draw_on(p),
+            Act::StashTodo(id) => {
+                if let Some(text) = self.st.todo_source(id) {
+                    let draft = TextBox::new(&text.split_whitespace().collect::<Vec<_>>().join(" "));
+                    self.open(What::Todos, Some(at.monitor), None);
+                    if self.panel() == Some(&What::Todos) {
+                        self.st.drafts.insert(Field::Todo, draft);
+                        self.set_field(Some(Field::Todo));
+                        self.dirty |= topic::EDIT;
+                    }
+                }
+            }
             Act::StashPin(id) => {
                 if let Some(i) = self.st.stash.items.iter_mut().find(|i| i.id == id) {
                     i.pinned ^= true;
@@ -344,24 +359,54 @@ impl App {
                 let gone = self.st.stash.remove(id);
                 self.forget_pictures(gone);
             }
+            Act::StashClear if self.panel() == Some(&What::Clips) && !self.st.can_clear_clips() => {}
             Act::StashClear if !confirmed => self.open_menu(What::Menu(Menu::Confirm(Confirm::Clipboard)), at.monitor, at.x, at.y),
             Act::StashClear => {
                 let gone = self.st.stash.clear();
                 self.forget_pictures(gone);
             }
+            Act::EditTodo(i) => {
+                if !matches!(self.panel(), Some(What::Todos | What::Home)) {
+                    return;
+                }
+                let Some(t) = self.st.todos.get(i) else { return };
+                // The add field may already hold an unsent task.
+                if self.st.editing_todo != Some(i) {
+                    let mut draft = TextBox::new(&t.text);
+                    draft.select_all();
+                    self.cancel_todo_edit();
+                    self.st.editing_todo = Some(i);
+                    self.st.drafts.insert(Field::RenameTodo, draft);
+                }
+                self.show_focus(None);
+                self.set_field(Some(Field::RenameTodo));
+                self.dirty |= topic::VIEW;
+            }
+            Act::CancelEdit => self.cancel_todo_edit(),
             Act::TodoUndo => {
                 if let Some((index, todo)) = self.st.deleted_todo.take() {
                     self.cancel(Tick::ForgetTodo);
                     if todo.done {
                         self.st.pending_only = false;
                     }
-                    self.st.todos.insert(index.min(self.st.todos.len()), todo);
+                    let index = index.min(self.st.todos.len());
+                    if let Some(edit) = self.st.editing_todo.as_mut().filter(|e| **e >= index) {
+                        *edit += 1;
+                    }
+                    self.st.todos.insert(index, todo);
                     self.todos_changed();
                 }
             }
             Act::TodoDone(i) | Act::TodoDelete(i) => {
                 if i >= self.st.todos.len() {
                     return;
+                }
+                if self.st.editing_todo == Some(i) {
+                    self.cancel_todo_edit();
+                } else if matches!(a, Act::TodoDelete(_)) {
+                    if let Some(edit) = self.st.editing_todo.as_mut().filter(|e| **e > i) {
+                        *edit -= 1;
+                    }
                 }
                 if self.st.focus_index() == Some(i) {
                     if let Some(t) = self.st.timer.as_mut().or(self.st.finished_focus.as_mut()) {
@@ -426,6 +471,14 @@ impl App {
             }
             Act::Field(f) => self.set_field(Some(f)),
             Act::Submit(f) => self.submit(f),
+            Act::Commands => {
+                self.show_focus(None);
+                self.set_field(Some(Field::Search));
+                self.st.quick_tools = false;
+                self.st.drafts.insert(Field::Search, TextBox::new(">"));
+                self.edited(Field::Search);
+                self.dirty |= topic::EDIT;
+            }
             Act::QuickTools(sample) => {
                 self.show_focus(None);
                 self.set_field(Some(Field::Search));
@@ -719,6 +772,16 @@ impl App {
         }
         clipboard::write(self.link_host(), &clipboard::Clip::Text(t.into()))
     }
+    pub fn cancel_todo_edit(&mut self) {
+        if self.st.editing_todo.take().is_some() {
+            if self.st.field == Some(Field::RenameTodo) {
+                self.set_field(None);
+            }
+            self.st.drafts.remove(&Field::RenameTodo);
+            self.show_focus(None);
+            self.dirty |= topic::VIEW | topic::EDIT;
+        }
+    }
     fn todos_changed(&mut self) {
         self.unsaved.todos = true;
         self.after(Tick::Save, 500);
@@ -746,6 +809,18 @@ impl App {
                 }
             }
             Field::Search | Field::Filter | Field::Clips => {}
+            Field::RenameTodo => {
+                if text.is_empty() {
+                    return;
+                }
+                if let Some(t) = self.st.editing_todo.and_then(|i| self.st.todos.get_mut(i)) {
+                    if t.text != text {
+                        t.text = text;
+                        self.todos_changed();
+                    }
+                }
+                self.cancel_todo_edit();
+            }
             Field::Todo => {
                 if text.is_empty() {
                     return;

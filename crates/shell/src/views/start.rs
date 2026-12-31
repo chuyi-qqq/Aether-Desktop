@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! Start and search are one panel: typing turns the first into the second.
 use super::finish::Tone;
 use crate::state::*;
@@ -157,6 +157,9 @@ fn show_apps(st: &State) -> bool {
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
+    if st.commands() {
+        return (534.0f32.min(ctx.w - 24.), (2. * PAD + 48. + 12. + ROW * st.results.len().max(3) as f32 + 30.).min(ctx.h - 24.));
+    }
     if st.local_results() {
         return (670.0f32.min(ctx.w - 24.), 308.0f32.min(ctx.h - 24.));
     }
@@ -164,14 +167,75 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
         let list = (st.results.len().min(ROWS) as f32 * ROW).max(CARD + 3.0 * LINE);
         // Enough for any of them, so that it stays as it is while going through the list.
         let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
-        return (800.0f32.min(ctx.w - 24.0), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
+        return (800.0f32.min(ctx.w - 24.0), (PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD).min(ctx.h - 24.));
     }
     let pins = pinned(st).len().div_ceil(COLS).clamp(1, 3) as f32;
     let recent = if st.cfg.search.recent { st.recent.len().min(6).div_ceil(2) as f32 } else { 0.0 };
     // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
     let apps = if !show_apps(st) { 0.0 } else { 48.0 + 5.2 * ITEM };
-    let list = 30.0 + pins * TILE + if recent > 0.0 { 34.0 + recent * 48.0 } else { 0.0 } + apps;
+    let list = shortcuts_height(st, ctx) + 30.0 + pins * TILE + if recent > 0.0 { 34.0 + recent * 48.0 } else { 0.0 } + apps;
     (670.0f32.min(ctx.w - 24.), (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
+}
+
+fn shortcuts_height(st: &State, ctx: Ctx) -> f32 {
+    if st.cfg.look.finish != smooth_core::config::Finish::Classic && ctx.w >= 620. && ctx.h >= 530. {
+        76.
+    } else {
+        0.
+    }
+}
+
+fn shortcuts(ui: &mut Ui, strip: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let today = st.today();
+    let pending = st.todos.iter().filter(|todo| !todo.done).count();
+    let timer = match &st.timer {
+        Some(t) if t.paused.is_some() => tr("Paused").into(),
+        Some(t) => format!("{} {}", t.left().as_secs().div_ceil(60).max(1), tr("min")),
+        None if st.finished_focus.is_some() => tr("Finished").into(),
+        None => format!("{} {}", st.cfg.home.focus_minutes, tr("min")),
+    };
+    let items = [
+        (g::CALENDAR, Tone::Ocean, tr("Calendar"), smooth_core::i18n::weekday_short(today.weekday()).to_string(), Act::Open(What::Calendar)),
+        (g::TODO, Tone::Mint, tr("To do"), format!("{}  {pending}", tr("Pending")), Act::Open(What::Todos)),
+        (g::FOCUS, Tone::Iris, if st.timer.as_ref().is_some_and(|t| !t.focus) { tr("Timer") } else { tr("Focus") }, timer, Act::Open(What::Focus)),
+        (g::APPS, Tone::Amber, tr("Command"), ">".into(), Act::Commands),
+    ];
+    for (q, (icon, tone, title, sub, act)) in strip.columns(4, 8.).into_iter().zip(items) {
+        let ink = ui.ink(tone);
+        ui.slab(q, 15., c.card);
+        if ui.translucent() {
+            ui.p.fill_gradient(q, 15., &[(0., ink.alpha(0.16)), (1., ink.alpha(0.025))], true);
+        }
+        let mut line = q.inset(11., 0.);
+        let tile = line.cut_left(38.).center(36., 36.);
+        ui.slab(tile, 11., c.raised);
+        if icon == g::CALENDAR {
+            ui.p.fill(rect(tile.x + 6., tile.y + 6., 24., 6.), 2., ink);
+            ui.center(&today.d.to_string(), rect(tile.x, tile.y + 11., tile.w, 21.), 15., 700, ink);
+        } else if icon == g::APPS {
+            for j in 0..4 {
+                ui.p.fill(rect(tile.x + 7. + (j % 2) as f32 * 12., tile.y + 7. + (j / 2) as f32 * 12., 9.5, 9.5), 3., ink.alpha(if j == 1 { 0.55 } else { 1. }));
+            }
+        } else {
+            let g = tile.center(29., 29.);
+            ui.p.scaled(g, g.w / 30., |p| super::bar::tool_icon(p, icon, ink));
+        }
+        line.cut_left(9.);
+        let font = if ui.p.measure(title, 14., 650) > line.w { 12. } else { 14. };
+        ui.text(title, rect(line.x, q.cy() - 20., line.w, 21.), font, 650, c.text);
+        if icon == g::APPS {
+            let key = rect(line.x, q.cy() + 3., 23., 16.);
+            ui.p.fill(key, 5., ink.alpha(0.12));
+            ui.center(">", key, 12., 700, ink);
+            ui.text(tr("Search"), rect(key.right() + 5., key.y, line.w - 28., 16.), 11.5, 500, c.dim);
+        } else {
+            ui.text(&sub, rect(line.x, q.cy() + 1., line.w, 20.), 11.5, 500, c.dim);
+        }
+        let label = format!("{title} · {sub}");
+        let spot = ui.spot(q, &label, 15., act);
+        spot.tip = Some(label);
+    }
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -179,6 +243,23 @@ pub fn draw(ui: &mut Ui) {
     let mut a = ui.p.area().inset(PAD, PAD);
     let mut top = a.cut_top(48.0);
     a.cut_top(12.0);
+    if st.commands() {
+        ui.icon_button(top.cut_left(42.), g::BACK, tr("Back"), Act::QuickTools(None)).tip = Some(tr("Back").into());
+        top.cut_left(6.);
+        ui.field(top, Field::Search, tr("Command"), Some(g::SEARCH), 15.);
+        let mut footer = a.cut_bottom(24.);
+        if !st.results.is_empty() {
+            ui.right(&format!("{} / {}", st.selected + 1, st.results.len()), footer.cut_right(58.), 11.5, 550, c.dim);
+        }
+        a.cut_bottom(6.);
+        ui.text(&format!("↑ ↓   {}       Enter   {}       Esc   {}", tr("Choose"), tr("Open"), tr("Back")), footer, 11.5, 450, c.dim);
+        if st.results.is_empty() {
+            ui.empty(a, g::SEARCH, tr("Nothing found"), tr("Command"));
+        } else {
+            ui.out.body = Some((a, st.results.len() as f32 * ROW));
+        }
+        return;
+    }
     if st.local_results() {
         ui.icon_button(top.cut_left(42.), g::BACK, tr("Back"), Act::QuickTools(None)).tip = Some(tr("Search").into());
         top.cut_left(6.);
@@ -190,6 +271,13 @@ pub fn draw(ui: &mut Ui) {
         return tools(ui, a);
     }
     if !st.searching() {
+        if shortcuts_height(st, ui.ctx) == 0. {
+            let key = top.cut_right(44.);
+            ui.slab(key, 12., c.card);
+            ui.center(">", key, 18., 600, c.text);
+            ui.spot(key, tr("Command"), 12., Act::Commands).tip = Some(tr("Command").to_owned());
+            top.cut_right(8.);
+        }
         ui.button(top.cut_right(140.), Some(g::CALC), tr("Quick tools"), if ui.styled() { Kind::Primary } else { Kind::Normal }, Act::QuickTools(Some(""))).tip =
             Some(format!("{}  ·  =", tr("Quick tools")));
         top.cut_right(10.);
@@ -197,6 +285,10 @@ pub fn draw(ui: &mut Ui) {
     ui.field(top, Field::Search, tr("Search apps, files and the web"), Some(g::SEARCH), 15.0);
     if st.searching() {
         return results(ui, a);
+    }
+    if shortcuts_height(st, ui.ctx) > 0. {
+        shortcuts(ui, a.cut_top(66.));
+        a.cut_top(10.);
     }
     let mut foot = a.cut_bottom(40.0);
     a.cut_bottom(10.0);
@@ -208,7 +300,7 @@ pub fn draw(ui: &mut Ui) {
     }
     ui.out.body = Some((a, list));
 
-    let me = foot.cut_left(260.0);
+    let me = foot.cut_left(260.0f32.min(foot.w - 128.));
     let pic = rect(me.x, me.cy() - 15.0, 30.0, 30.0);
     ui.p.fill(pic, 15.0, c.accent);
     let name = if st.user.is_empty() { &st.cfg.general.name } else { &st.user };
@@ -294,7 +386,7 @@ pub fn body(ui: &mut Ui) {
         return;
     }
     let mut top = a.cut_top(42.).inset(6., 0.);
-    ui.right(&format!("{} 个应用", st.app_groups.iter().map(|(_, items)| items.len()).sum::<usize>()), top.cut_right(100.), 12., 450, c.dim);
+    ui.right(&st.app_groups.iter().map(|(_, items)| items.len()).sum::<usize>().to_string(), top.cut_right(100.), 12., 450, c.dim);
     section(ui, top, g::APPS, tr("All apps"));
     for (letter, items) in &st.app_groups {
         let mut band = a.cut_top(GROUP).inset(6., 0.);
@@ -443,7 +535,8 @@ fn tools(ui: &mut Ui, mut area: Rect) {
 fn result_rows(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
-    for (i, h) in st.results.iter().take(ROWS).enumerate() {
+    let commands = st.commands();
+    for (i, h) in st.results.iter().take(st.result_count()).enumerate() {
         let r = a.cut_top(ROW);
         let q = r.inset(0.0, 1.5);
         if i == st.selected {
@@ -457,6 +550,35 @@ fn result_rows(ui: &mut Ui) {
             _ => Act::None,
         };
         let mut r = q.inset(10.0, 0.0);
+        if commands {
+            let tone = match h.act {
+                Act::Open(What::Todos | What::Quick(_)) => Tone::Mint,
+                Act::Open(What::Player | What::Focus) => Tone::Iris,
+                Act::Open(What::Weather | What::Home) => Tone::Amber,
+                _ => Tone::Ocean,
+            };
+            let ink = ui.ink(tone);
+            if i == st.selected {
+                ui.p.fill(q, 13., ink.alpha(0.12));
+            }
+            let tile = r.cut_left(35.).center(34., 34.);
+            ui.p.fill(tile, 10., ink.alpha(0.14));
+            if let IconRef::Glyph(gl) = h.icon {
+                ui.p.icon(gl, tile, 17., ink);
+            }
+            r.cut_left(12.);
+            if i == st.selected {
+                let cap = r.cut_right(52.).center(50., 22.);
+                ui.p.fill(cap, 6., ink.alpha(0.13));
+                ui.center("Enter", cap, 11.5, 550, ink);
+            } else {
+                ui.p.icon(g::RIGHT, r.cut_right(52.).center(24., 24.), 11., c.dim);
+            }
+            r.cut_right(10.);
+            ui.right(&h.sub, r.cut_right(92.), 12., 500, c.dim);
+            ui.text(&h.title, r, 14., 600, c.text);
+            continue;
+        }
         ui.picture(&h.icon, r.cut_left(30.0).center(28.0, 28.0));
         r.cut_left(12.0);
         let w = ui.p.measure(h.kind, 11.5, 400) + 4.0;

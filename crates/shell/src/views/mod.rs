@@ -100,7 +100,7 @@ pub fn topics(w: &What) -> u32 {
         What::Player => MEDIA | PLAYBACK | APPS | ICONS | VIEW,
         What::Focus => LISTS | TIMER | COUNTDOWN | EDIT | VIEW,
         What::Todos => LISTS | TIMER | EDIT | VIEW,
-        What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
+        What::Start => SEARCH | ICONS | APPS | EDIT | VIEW | LISTS | TIMER | CLOCK,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
         What::Shot => PILL | LISTS | ICONS | VIEW,

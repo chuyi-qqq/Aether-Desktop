@@ -1,6 +1,10 @@
 # Aether Desktop · 来源与致谢
 
-Aether Desktop 0.5.0-preview.10 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
+Aether Desktop 0.5.0-preview.11 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
+
+## preview.11 的交互参考
+
+感谢 [Flow Launcher](https://github.com/Flow-Launcher/Flow.Launcher) 的键盘搜索与操作关键词设计、[Microsoft PowerToys](https://github.com/microsoft/PowerToys) 的命令面板思路、[hluk / CopyQ](https://github.com/hluk/CopyQ) 的剪贴板筛选，以及 [alainm23 / Planify](https://github.com/alainm23/planify) 的任务组织设计。Aether 的面板、图形和逻辑使用原有 Rust 技术栈独立实现，未引入上述项目的源码、素材或依赖。
 
 ## preview.10 的设计与数据参考
 

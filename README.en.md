@@ -10,18 +10,26 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.10/Aether-Desktop-v0.5.0-preview.10-Windows-x64.zip"><strong>Download for Windows ↓</strong></a>　·
-  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/tag/v0.5.0-preview.10">v0.5.0-preview.10 pre-release</a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.11/Aether-Desktop-v0.5.0-preview.11-Windows-x64.zip"><strong>Download for Windows ↓</strong></a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/tag/v0.5.0-preview.11">v0.5.0-preview.11 pre-release</a>　·
   <a href="#quick-start">Quick start</a>　·
   <a href="#upgrading-from-an-earlier-version">Upgrading</a>　·
   <a href="https://github.com/chuyi-qqq/Aether-Desktop/issues">Report an issue</a>
 </p>
 
-**v0.5.0-preview.10 · Lighthouse weather and a refreshed Dock**　Click the temperature for the forecast or the clock for the calendar. The Dock now marks the latest reading on each performance graph and gives clipboard history, focus and to-dos distinct icons.
+**v0.5.0-preview.11**　Open a panel from Start, turn a copied link into a to-do and rename a task without interrupting a focus session.
 
 ![Pine Dock with CPU, memory and GPU readings, pinned apps and three tools](docs/images/dock-0510-en.png)
 
 [Release notes](RELEASE.md)　·　[Tests and limitations in Chinese](VALIDATION.md)
+
+## Open a panel from Start
+
+Pick Calendar, To do, Focus or Command. The Focus card opens the timer and waits for you to start it. Compact layouts and Classic keep a `>` button next to the search box.
+
+<img src="docs/images/start-0511-en.png" width="49%" alt="Four shortcuts under the Start search box"> <img src="docs/images/commands-0511-en.png" width="47%" alt="Nine panel commands with the Calendar row selected">
+
+Type `>calendar` or `>todo` and press Enter. To see all nine panels, type `>`, then use the arrow keys to choose one. Esc takes you back. Commands stay local and do not search files, query the web or run shell commands.
 
 ## Lighthouse weather
 
@@ -47,7 +55,7 @@ Pin your favorite apps, switch windows, and keep playback controls and performan
 
 <img src="docs/images/calendar-059-en.png" width="43%" alt="Pine calendar and agenda in light mode"> <img src="docs/images/quick-0510-en.png" width="44%" alt="Dark Quick Settings with device controls and volume and brightness sliders">
 
-*The Dock, forecast and Quick Settings show preview.10. Other images show earlier versions. All use demo data. Some controls are in Chinese.*
+*Start, clipboard and to-do images show preview.11. Other images show earlier versions. All use demo data. Some controls are in Chinese.*
 
 | Panel | What you can do |
 | --- | --- |
@@ -66,6 +74,14 @@ Pin your favorite apps, switch windows, and keep playback controls and performan
 Choose **Quick tools** or type `=` and pick an editable example. Try `100 Mbps to MB/s` for 12.5 MB/s, `today + 30 days` to jump to the result in Calendar or `#5683FF` to preview a colour and copy its HEX, RGB or HSL value. Quick tools works offline and keeps web and file results out of your calculations.
 
 <img src="docs/images/tools-058-en.png" width="620" alt="Editable examples for conversions, dates, colours and arithmetic">
+
+## Turn a copied link into a task
+
+Clipboard history is off by default. Once enabled, use Ctrl+Tab to switch filters and Ctrl+P to pin a record. Select Links, right-click a link and add it to your to-do list. Review the draft and press Enter to save. Aether leaves an existing draft intact. Bulk clearing is available only in the unfiltered list with an empty search box, and keeps pinned items.
+
+<img src="docs/images/clips-0511-en.png" width="53%" alt="Clipboard filters and a preview of the selected item"> <img src="docs/images/todos-0511-en.png" width="44%" alt="A paper plane shows progress above editable tasks">
+
+Click a task title or pencil to rename it. Press Enter to save or Esc to cancel. Use the checkbox to mark the task done. In Classic, right-click to edit.
 
 ## Focus on a task
 
@@ -93,8 +109,8 @@ Open **Desktop → Layout** (桌面美化 → 布局) to choose a preset, alignm
 
 ## Quick start
 
-1. Download the [Windows x64 ZIP](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.10/Aether-Desktop-v0.5.0-preview.10-Windows-x64.zip) and extract it to a writable folder. If you already use Aether, read the [upgrade instructions](#upgrading-from-an-earlier-version) first.
-2. Quit any other copy of Aether. Open PowerShell in the `v0.5.0-preview.10\体验版` folder and try it alongside the Windows taskbar. This mode leaves system shortcuts alone.
+1. Download the [Windows x64 ZIP](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.11/Aether-Desktop-v0.5.0-preview.11-Windows-x64.zip) and extract it to a writable folder. If you already use Aether, read the [upgrade instructions](#upgrading-from-an-earlier-version) first.
+2. Quit any other copy of Aether. Open PowerShell in the `v0.5.0-preview.11\体验版` folder and try it alongside the Windows taskbar. This mode leaves system shortcuts alone.
 
    ```powershell
    .\Aether.exe --try
@@ -105,13 +121,13 @@ Open **Desktop → Layout** (桌面美化 → 布局) to choose a preset, alignm
 ### Upgrading from an earlier version
 
 > [!IMPORTANT]
-> **Before moving or deleting an older copy**, release any folder, drive or This PC associations it owns. Turn them off in that version's settings, or run `.\Aether.exe --restore-folders` from its original directory. Quit the old copy, back up `AetherData`, and place a copy of that folder next to the new executable. Version 0.5.0-preview.10 leaves associations owned by other paths untouched.
+> **Before moving or deleting an older copy**, release any folder, drive or This PC associations it owns. Turn them off in that version's settings, or run `.\Aether.exe --restore-folders` from its original directory. Quit the old copy, back up `AetherData`, and place a copy of that folder next to the new executable. Version 0.5.0-preview.11 leaves associations owned by other paths untouched.
 
 An enabled startup entry follows a normal upgrade when the old and new version folders share a parent and each contains `体验版\Aether.exe`. Keep this directory structure when extracting. For a flat installation, turn off startup in the old copy first, then enable it in the new one. Aether respects Windows startup restrictions.
 
 ### File and task managers
 
-- **[Arke](https://github.com/Koimsurai/Arke)** — Aether 0.5.0-preview.10 offers a launch preference and a read-only status check. Windows or Arke handles folders and <kbd>Win</kbd> + <kbd>E</kbd>. Turning off “Prefer Arke” in Aether leaves Arke's own system registrations in place.
+- **[Arke](https://github.com/Koimsurai/Arke)** — Aether 0.5.0-preview.11 offers a launch preference and a read-only status check. Windows or Arke handles folders and <kbd>Win</kbd> + <kbd>E</kbd>. Turning off “Prefer Arke” in Aether leaves Arke's own system registrations in place.
 - **[Argus](https://github.com/Ray-lea/Argus)** — Open the task manager or its Performance page from the Dock. Handling <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Esc</kbd> is a separate option.
 
 Both tools are optional and update independently. If Aether cannot find an installed copy or start its process, it asks Windows to open the corresponding tool. Windows may still route that request to another registered app.

@@ -10,18 +10,26 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.10/Aether-Desktop-v0.5.0-preview.10-Windows-x64.zip"><strong>下载 Windows 版 ↓</strong></a>　·
-  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/tag/v0.5.0-preview.10">v0.5.0-preview.10 预发布</a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.11/Aether-Desktop-v0.5.0-preview.11-Windows-x64.zip"><strong>下载 Windows 版 ↓</strong></a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/tag/v0.5.0-preview.11">v0.5.0-preview.11 预发布</a>　·
   <a href="#快速上手">快速上手</a>　·
   <a href="RECOVERY.md">升级与恢复</a>　·
   <a href="https://github.com/chuyi-qqq/Aether-Desktop/issues">反馈问题</a>
 </p>
 
-**v0.5.0-preview.10 · 灯塔天气与 Dock**　点温度看天气，点时间看日历。性能曲线上的圆点标出最新读数，工具 Dock 的三个图标分别打开剪贴板、专注和待办。
+**v0.5.0-preview.11**　开始菜单可直达九个面板，剪贴板里的链接可以转为待办。正在专注的任务也能改名，计时照常继续。
 
 ![从左到右依次是双行歌词、性能曲线、常用应用、工具 Dock 与月日卡](docs/images/dock-0510.png)
 
 [本版更新说明](RELEASE.md)　·　[功能与使用说明](PREVIEW.md)　·　[验证结果和已知限制](VALIDATION.md)
+
+## 从开始菜单直达面板
+
+点搜索框下的日历、待办、专注或命令卡。专注卡会打开计时器，点「开始」才计时。紧凑布局和经典风格可以用搜索框旁的 `>` 按钮。
+
+<img src="docs/images/start-0511.png" width="49%" alt="开始菜单搜索框下的日历、待办、专注和命令卡片"> <img src="docs/images/commands-0511.png" width="47%" alt="开始菜单里的九个面板命令">
+
+输入 `>rl` 按回车打开日历，`>db` 打开待办，`>jtb` 打开剪贴板。也可以只输入 `>` 或全角 `＞`，按上下键选择，Esc 返回。命令模式只匹配[九个本地面板](PREVIEW.md#快速打开面板)，不查文件或网页，也不执行系统命令。
 
 ## 灯塔天气
 
@@ -47,7 +55,7 @@
 
 <img src="docs/images/calendar-059.png" width="43%" alt="松岚浅色日历和当天日程"> <img src="docs/images/quick-0510.png" width="44%" alt="控制中心的连接状态、亮度与音量滑杆和后台图标">
 
-*Dock、天气、工具图标和控制中心由 preview.10 绘制。其余配图沿用早期版本。所有画面均使用演示数据。*
+*开始菜单、剪贴板和待办清单由 preview.11 绘制，其余配图沿用早期版本。所有画面均使用演示数据。*
 
 | 打开哪里 | 可以做什么 |
 | --- | --- |
@@ -73,12 +81,20 @@
 
 在 **设置 → 桌面美化 → 底栏与托盘 → 工具 Dock** 开关整组。全新配置默认显示。升级会保留已有组件顺序，若未显示可在这里开启。运行中的计时会点亮专注图标，待办右上角的小点代表仍有任务未完成。隐藏工具区不会清空记录或结束正在进行的计时。
 
+### 把链接留到稍后处理
+
+剪贴板收集默认关闭。开启后，按 Ctrl+Tab 切换分类，Ctrl+P 固定或取消固定。选「链接」，右键点击要保留的记录，选「添加待办事项」。检查草稿，按回车或点加号保存。已有草稿时不会替换。只有回到「全部」并清空搜索，才能批量清除未固定项。
+
+<img src="docs/images/clips-0511.png" width="53%" alt="筛选链接并查看网址"> <img src="docs/images/todos-edit-0511.png" width="44%" alt="深色待办清单中的进度卡和改名操作">
+
+点待办文字或铅笔改名，按 Enter 保存，Esc 取消。点左边的方框标记完成。经典风格下可以右键编辑。
+
 ### 从一条待办开始专注
 
 点清单图标，选择「未完成」，再点任务右侧的靶心。专注时长沿用你的设置。暂停时，工具 Dock 的靶心会显示暂停标记。
 
 <p>
-  <img src="docs/images/todos-056.png" width="40%" alt="待办清单中每条未完成任务右侧都有靶心按钮">
+  <img src="docs/images/todos-0511.png" width="40%" alt="待办清单中每条未完成任务右侧都有靶心按钮">
   <img src="docs/images/focus-059.png" width="47%" alt="关联待办的专注面板，可暂停、加时、结束或完成待办">
 </p>
 
@@ -102,8 +118,8 @@
 
 ## 快速上手
 
-1. 下载 [Windows x64 便携包](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.10/Aether-Desktop-v0.5.0-preview.10-Windows-x64.zip)，解压到可写目录。已有旧版请先看[迁移说明](RECOVERY.md)。
-2. 退出其他 Aether 副本。在 `v0.5.0-preview.10\体验版` 文件夹里打开 PowerShell，先试用。此模式保留 Windows 任务栏和系统快捷键。
+1. 下载 [Windows x64 便携包](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.11/Aether-Desktop-v0.5.0-preview.11-Windows-x64.zip)，解压到可写目录。已有旧版请先看[迁移说明](RECOVERY.md)。
+2. 退出其他 Aether 副本。在 `v0.5.0-preview.11\体验版` 文件夹里打开 PowerShell，先试用。此模式保留 Windows 任务栏和系统快捷键。
 
    ```powershell
    .\Aether.exe --try
@@ -114,11 +130,11 @@
 **保留设置与自启**　正常退出旧版，备份 `AetherData`，将副本放在新程序旁边。若新旧两版都使用同一父目录下的 `v版本号\体验版\Aether.exe` 结构，新版首次正常启动后会接续已开启的自启项。若旧版直接放在解压根目录，请先在旧版关闭自启，再在新版按需启用。Windows 已禁用的启动项保持禁用。
 
 > [!IMPORTANT]
-> **从 0.4.6 或更早版本升级**　如果旧版接管过目录、磁盘或“此电脑”，请在移动或删除旧程序前，用旧版设置关闭关联，或在原路径运行旧程序的 `--restore-folders`。退出后备份 `AetherData`，再把副本放到新程序旁边。0.5.0-preview.10 不会自动清理其他路径的关联。
+> **从 0.4.6 或更早版本升级**　如果旧版接管过目录、磁盘或“此电脑”，请在移动或删除旧程序前，用旧版设置关闭关联，或在原路径运行旧程序的 `--restore-folders`。退出后备份 `AetherData`，再把副本放到新程序旁边。0.5.0-preview.11 不会自动清理其他路径的关联。
 
 ### 文件管理和任务管理
 
-- **[Arke](https://github.com/Koimsurai/Arke)**　0.5.0-preview.10 仅保留启动偏好和只读状态检查。文件夹与 <kbd>Win</kbd> + <kbd>E</kbd> 由 Windows 或 Arke 管理。关闭 Aether 里的「优先使用 Arke」不会撤销 Arke 自己的系统接管。
+- **[Arke](https://github.com/Koimsurai/Arke)**　0.5.0-preview.11 仅保留启动偏好和只读状态检查。文件夹与 <kbd>Win</kbd> + <kbd>E</kbd> 由 Windows 或 Arke 管理。关闭 Aether 里的「优先使用 Arke」不会撤销 Arke 自己的系统接管。
 - **[Argus](https://github.com/Ray-lea/Argus)**　可从 Dock 打开任务管理或性能页。是否让 Aether 处理 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Esc</kbd> 可单独设置。
 
 两款应用均为可选项，各自安装和更新。未识别到安装版或无法创建进程时，Aether 请求 Windows 打开对应工具。若系统另有关联，Windows 仍可能转交给第三方。

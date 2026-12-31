@@ -1,5 +1,7 @@
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! What was copied: the list under Win+V with a closer look at what is selected, and the card of a
 //! screenshot that was just taken.
+use super::finish::Tone;
 use super::home::ago;
 use crate::icons::BIG;
 use crate::state::*;
@@ -32,17 +34,22 @@ pub fn draw(ui: &mut Ui) {
     let mut a = ui.p.area().inset(PAD, PAD);
     let mut top = a.cut_top(TOP);
     let sorts: Vec<_> = Sort::ALL.iter().map(|s| (sort_name(*s).to_string(), *s == st.sort, Act::Sort(*s))).collect();
-    let w: f32 = sorts.iter().map(|s| ui.p.measure(&s.0, 12.5, 600) + 26.0).fold(0.0, f32::max) * sorts.len() as f32;
-    ui.segments(top.cut_right(w.min(top.w * 0.55)), &sorts);
-    top.cut_right(10.0);
+    let w = sorts.iter().map(|s| ui.p.measure(&s.0, 12.5, 600) + 21.).fold(0., f32::max) * sorts.len() as f32;
+    if top.w - w < 290. {
+        a.cut_top(8.);
+        ui.segments(a.cut_top(34.), &sorts);
+    } else {
+        ui.segments(top.cut_right(w), &sorts);
+        top.cut_right(10.);
+    }
     // What is kept for good stays, so there has to be something else to clear.
-    if st.clips.iter().any(|id| st.stash.get(*id).is_some_and(|i| !i.pinned)) {
+    if st.can_clear_clips() {
         let b = top.cut_left(TOP);
         top.cut_left(10.0);
         // The shape of the field it stands next to.
         ui.p.fill(b, 14.0, c.well);
         ui.p.icon(g::DELETE, b, 16.0, c.dim);
-        let clear = tr("Clear everything");
+        let clear = tr("Clear unpinned");
         // Without words on it, it says them when pointed at.
         ui.spot(b, clear, 14.0, Act::StashClear).tip = Some(clear.to_string());
     }
@@ -54,8 +61,14 @@ pub fn draw(ui: &mut Ui) {
     let n = plural(st.clips.len() as u64, "item", "items");
     let w = ui.p.measure(&n, 11.5, 400) + 4.0;
     ui.right(&n, foot.cut_right(w), 11.5, 400, c.faint);
-    for (key, what) in [("Enter", tr("Paste")), ("Ctrl + Enter", tr("Only copy")), ("Ctrl + P", tr("Keep")), ("Del", tr("Delete")), ("Esc", tr("Close"))] {
-        let k = foot.cut_left(ui.p.measure(key, 11.0, 600) + 12.0);
+    let pin = if st.clips.get(st.selected).and_then(|id| st.stash.get(*id)).is_some_and(|item| item.pinned) { tr("Unpin") } else { tr("Keep") };
+    let escape = if st.draft(Field::Clips).is_empty() { tr("Close") } else { tr("Back") };
+    for (key, what) in [("Enter", tr("Paste")), ("Ctrl + Enter", tr("Only copy")), ("Ctrl + P", pin), ("Del", tr("Delete")), ("Esc", escape)] {
+        let cap = ui.p.measure(key, 11.0, 600) + 12.;
+        if foot.w < cap + 25. + ui.p.measure(what, 11.5, 400) {
+            break;
+        }
+        let k = foot.cut_left(cap);
         ui.p.fill(k, 6.0, c.track);
         ui.center(key, k, 11.0, 600, c.dim);
         foot.cut_left(7.0);
@@ -66,6 +79,9 @@ pub fn draw(ui: &mut Ui) {
     if st.clips.is_empty() {
         if !st.draft(Field::Clips).trim().is_empty() {
             return ui.empty(a, g::SEARCH, tr("Nothing found"), st.draft(Field::Clips));
+        }
+        if st.sort != Sort::All && !st.stash.items.is_empty() {
+            return ui.empty(a, if st.sort == Sort::Kept { g::PIN } else { g::SEARCH }, tr("Nothing found"), sort_name(st.sort));
         }
         if !st.cfg.feeds.clipboard {
             ui.empty(rect(a.x, a.y, a.w, a.h - 40.0), g::STASH, tr("What you copy is not remembered"), tr("You decide that in the settings, under Privacy"));
@@ -78,11 +94,14 @@ pub fn draw(ui: &mut Ui) {
         ui.out.body = Some((a, st.clips.len().div_ceil(COLS) as f32 * CELL));
         return;
     }
-    let side = a.cut_right(a.w * 0.42);
-    a.cut_right(14.0);
+    let wide = a.w >= 670.;
+    let side = a.cut_right(if wide { a.w * 0.42 } else { 0. });
+    if wide {
+        a.cut_right(14.);
+    }
     let pins = pins(st);
     ui.out.body = Some((a, st.clips.len() as f32 * ROW + if pins > 0 { HEAD * if pins < st.clips.len() { 2.0 } else { 1.0 } } else { 0.0 }));
-    if let Some(i) = st.clips.get(st.selected).and_then(|id| st.stash.get(*id)) {
+    if let Some(i) = st.clips.get(st.selected).and_then(|id| st.stash.get(*id)).filter(|_| wide) {
         closer(ui, i, side);
     }
 }
@@ -90,6 +109,8 @@ pub fn draw(ui: &mut Ui) {
 fn sort_name(s: Sort) -> &'static str {
     match s {
         Sort::All => tr("All"),
+        Sort::Kept => tr("Kept"),
+        Sort::Links => tr("Links"),
         Sort::Pictures => tr("Pictures"),
         Sort::Texts => tr("Texts"),
         Sort::Files => tr("Files"),
@@ -97,6 +118,9 @@ fn sort_name(s: Sort) -> &'static str {
 }
 /// How many of those in the list are kept for good; they come first.
 fn pins(st: &State) -> usize {
+    if st.sort == Sort::Kept {
+        return 0;
+    }
     st.clips.iter().take_while(|id| st.stash.get(**id).is_some_and(|i| i.pinned)).count()
 }
 
@@ -163,6 +187,9 @@ fn row(ui: &mut Ui, i: &StashItem, r: Rect, n: usize) {
     choice(ui, i, q, 14.0, n);
     if !ui.p.sees(q) {
         return;
+    }
+    if ui.styled() {
+        ui.slab(q, 13., if n == st.selected { c.accent.alpha(0.13) } else { c.card.alpha(0.44) });
     }
     let mut r = q.inset(5.0, 0.0);
     tile(ui, i, r.cut_left(44.0).center(43.0, 43.0), 10.0);
@@ -263,8 +290,20 @@ pub fn tile(ui: &Ui, i: &StashItem, r: Rect, radius: f32) {
         }
         StashKind::Image(_) => g::PICTURE,
     };
-    ui.p.fill(r, radius, c.track);
-    ui.p.icon(sign, r, (r.h * 0.4).min(22.0), c.dim);
+    if ui.styled() {
+        let tone = match sign {
+            g::LINK => Tone::Iris,
+            g::KEY => Tone::Amber,
+            g::PICTURE => Tone::Mint,
+            _ => Tone::Ocean,
+        };
+        let ink = ui.ink(tone);
+        ui.p.fill(r, radius, ink.alpha(0.13));
+        ui.p.icon(sign, r, (r.h * 0.43).min(29.), ink);
+    } else {
+        ui.p.fill(r, radius, c.track);
+        ui.p.icon(sign, r, (r.h * 0.4).min(22.0), c.dim);
+    }
 }
 
 /// A closer look at what is selected, and all that can be done with it.
@@ -279,6 +318,9 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
         StashKind::Files(f) => more.extend(f.first().map(|f| (g::FOLDER, tr("Show in folder"), Act::Reveal(f.clone())))),
         StashKind::Text(_) => more.extend(i.link().map(|l| (g::GLOBE, tr("Open link"), Act::Url(l.into())))),
         StashKind::Code { .. } => {}
+    }
+    if st.todo_source(i.id).is_some() && row.w >= 258. {
+        more.push((g::TODO, tr("Add a to-do"), Act::StashTodo(i.id)));
     }
     more.push(if i.pinned { (g::UNPIN, tr("Unpin"), Act::StashPin(i.id)) } else { (g::PIN, tr("Keep"), Act::StashPin(i.id)) });
     more.push((g::DELETE, tr("Delete"), Act::StashDelete(i.id)));

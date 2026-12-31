@@ -1,3 +1,4 @@
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! What was copied, newest first: texts, files, pictures, codes from messages.
 use crate::color::Color;
 use crate::i18n::tr;
@@ -62,12 +63,14 @@ pub struct StashItem {
 pub enum Sort {
     #[default]
     All,
+    Kept,
+    Links,
     Pictures,
     Texts,
     Files,
 }
 impl Sort {
-    pub const ALL: [Sort; 4] = [Sort::All, Sort::Pictures, Sort::Texts, Sort::Files];
+    pub const ALL: [Sort; 6] = [Sort::All, Sort::Kept, Sort::Pictures, Sort::Texts, Sort::Links, Sort::Files];
 }
 
 impl StashItem {
@@ -108,6 +111,8 @@ impl StashItem {
     pub fn is(&self, s: Sort) -> bool {
         match s {
             Sort::All => true,
+            Sort::Kept => self.pinned,
+            Sort::Links => self.link().is_some(),
             Sort::Pictures => self.face().is_some(),
             Sort::Texts => matches!(self.kind, StashKind::Text(_) | StashKind::Code { .. }),
             Sort::Files => matches!(self.kind, StashKind::Files(_)),
@@ -348,6 +353,21 @@ mod tests {
         assert_eq!((s.items.len(), s.items[0].picture), (1, Some(SHOT)));
     }
     #[test]
+    fn kept_and_link_filters_follow_pin_changes_and_clear() {
+        let mut s = Stash::default();
+        s.push(text("https://example.org/note"), 1, None);
+        s.push(text("See https://example.org"), 2, None);
+        s.push(text("file:///demo.txt"), 3, None);
+        s.items[2].pinned = true;
+        assert_eq!(s.find("note", Sort::Links), [1]);
+        assert_eq!(s.find("", Sort::Kept), [1]);
+        s.clear();
+        assert_eq!(s.find("", Sort::All), [1]);
+        s.items[0].pinned = false;
+        assert!(s.find("", Sort::Kept).is_empty());
+        assert_eq!(s.find("", Sort::Links), [1]);
+    }
+    #[test]
     fn finds() {
         let mut s = Stash::default();
         s.push(text("Zażółć gęślą jaźń"), 1, None);
@@ -363,6 +383,9 @@ mod tests {
         assert_eq!(s.find("picture", Sort::All), [4, 3, 2]);
         assert_eq!(s.find("plan", Sort::All), [5, 4]);
         assert_eq!(s.find("plan", Sort::Files), [4]);
+        assert_eq!(s.find("", Sort::Kept), [1]);
+        assert!(s.find("plan", Sort::Kept).is_empty());
+        assert_eq!(s.find("plan", Sort::Links), [5]);
         assert_eq!(s.find("", Sort::Pictures), [4, 3, 2]);
         assert_eq!(s.find("", Sort::Texts), [1, 5]);
         assert!(s.find("plan nothing", Sort::All).is_empty());

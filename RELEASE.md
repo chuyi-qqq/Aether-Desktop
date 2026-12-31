@@ -1,4 +1,47 @@
-# Aether Desktop v0.5.0-preview.10
+# Aether Desktop v0.5.0-preview.11
+
+## 2027-01-01 · 开始菜单直达、剪贴板筛选与待办编辑
+
+[**下载 Windows 11 x64 便携版**](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.11/Aether-Desktop-v0.5.0-preview.11-Windows-x64.zip) · [SHA-256 校验](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.11/SHA256SUMS.txt) · [完整源码](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.11/Aether-Desktop-v0.5.0-preview.11-source.zip) · [English](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.11/README.en.md)
+
+在开始菜单输入 `>db`，按回车就能打开待办。看到想晚点读的链接，也可以直接从剪贴板把它加到清单里。
+
+## 从开始菜单打开九个面板
+
+搜索框下方新增日历、待办、专注和命令四张卡片。看日期、剩余任务数和专注时长，点一下就能打开对应面板。点专注卡只查看计时器，按「开始」才计时。小屏和经典风格保留搜索框旁的 `>` 按钮。
+
+<img src="https://raw.githubusercontent.com/chuyi-qqq/Aether-Desktop/v0.5.0-preview.11/docs/images/start-night-0511.png" width="47%" alt="深色开始菜单中的四张快捷卡片"> <img src="https://raw.githubusercontent.com/chuyi-qqq/Aether-Desktop/v0.5.0-preview.11/docs/images/commands-0511.png" width="47%" alt="输入大于号后可用键盘选择九个面板">
+
+输入 `>` 或全角 `＞`，用中文、英文或简写筛选。按 ↑ ↓ 选择，Enter 打开，Esc 返回。命令只在本地匹配这九个面板，不搜文件或网页，也不执行系统命令。输入 `=` 仍可速算。
+
+| 输入 | 打开 | 输入 | 打开 | 输入 | 打开 |
+| --- | --- | --- | --- | --- | --- |
+| `>rl` | 日历 | `>db` | 待办 | `>zz` | 专注 |
+| `>jtb` | 剪贴板 | `>tq` | 天气 | `>yy` | 播放器 |
+| `>kz` | 控制中心 | `>zy` | 主页 | `>sz` | 桌面设置 |
+
+## 把复制的内容留到稍后处理
+
+1. **找记录**　剪贴板新增「已固定」和「链接」。按 Ctrl+Tab 切换分类，Ctrl+P 固定或取消固定。搜索或筛选时隐藏批量清除。回到「全部」并清空搜索后，确认清除也会保留固定项。
+2. **生成草稿**　右键点击短文本或链接，选择「添加待办事项」。核对内容后按 Enter 或点加号保存。已有草稿时不覆盖。文件、图片、专用验证码条目和超过 240 个字符的文本无法转换。剪贴板收集默认关闭，普通文本也可能含有敏感信息。
+3. **修改待办**　纸飞机进度卡显示完成数和总数。点文字或铅笔改名，按 Enter 或点对勾保存，Esc 取消。点左侧方框标记完成。改名后仍关联原来的专注计时。经典风格保留整行勾选，右键可以编辑。
+
+<img src="https://raw.githubusercontent.com/chuyi-qqq/Aether-Desktop/v0.5.0-preview.11/docs/images/clips-0511.png" width="54%" alt="在剪贴板中筛选链接"> <img src="https://raw.githubusercontent.com/chuyi-qqq/Aether-Desktop/v0.5.0-preview.11/docs/images/todos-edit-0511.png" width="42%" alt="待办进度与行内编辑">
+
+以上图片均使用演示数据。本版没有新增常驻进程、定时器、网络接口或依赖。
+
+## 升级与首次试用
+
+- **已有用户**　正常退出旧版，备份整个 `AetherData` 并保留旧目录。将 `v0.5.0-preview.11` 解压到旧版本目录旁，把数据副本放到新版 `体验版\Aether.exe` 旁。正常启动后，符合条件的旧版登录自启会接续到新版。回退时需手动切回自启和快捷方式，详见[升级与恢复](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.11/RECOVERY.md)。
+- **首次试用**　在解压后的 `v0.5.0-preview.11\体验版` 中打开 PowerShell，运行 `.\Aether.exe --try` 可保留 Windows 任务栏与系统快捷键。正常模式默认隐藏 Windows 任务栏并接管部分按键。在设置中选择「退出并恢复」即可退出。
+
+## 验证范围
+
+378 项常规测试和 16 项专项检查通过。检查了 455 个布局场景和 369 个紧凑布局。切换后在本机识别到 7 组 Dock 控件。尚未实测 Windows 重启、多台高刷显示器、长时间游戏和网易云最小化歌词同步。
+
+[使用说明](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.11/PREVIEW.md) · [验证记录](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.11/VALIDATION.md) · [来源与致谢](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.11/CREDITS.md) · [与 preview.10 比较](https://github.com/chuyi-qqq/Aether-Desktop/compare/v0.5.0-preview.10...v0.5.0-preview.11)
+
+# 历史版本 · Aether Desktop v0.5.0-preview.10
 
 ## 2027-01-01 · 灯塔天气与 Dock
 

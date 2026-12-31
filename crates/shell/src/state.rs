@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! Everything the interface can show, and everything it can ask for.
 use smooth_compose::Bitmap;
 use smooth_core::color::{Color, Palette};
@@ -180,6 +180,7 @@ pub enum Field {
     SettingsSearch,
     Search,
     Todo,
+    RenameTodo,
     Agenda,
     Timer,
     WifiPassword,
@@ -262,12 +263,15 @@ pub enum Act {
     /// Copy it and put it where the user was writing.
     Paste(u64),
     StashCopy(u64),
+    StashTodo(u64),
     StashPin(u64),
     StashDelete(u64),
     StashClear,
     Sort(Sort),
     /// Draw on a picture.
     Edit(String),
+    EditTodo(usize),
+    CancelEdit,
     TodoDone(usize),
     TodoDelete(usize),
     TodoUndo,
@@ -282,6 +286,7 @@ pub enum Act {
     Submit(Field),
     Slide(Slide),
     Result(usize),
+    Commands,
     QuickTools(Option<&'static str>),
     Session(Session),
     Wifi(bool),
@@ -464,6 +469,7 @@ pub struct State {
     pub events: Vec<Event>,
     pub own: Vec<OwnEvent>,
     pub todos: Vec<Todo>,
+    pub editing_todo: Option<usize>,
     pub deleted_todo: Option<(usize, Todo)>,
     pub stash: Stash,
     pub screen: ScreenTime,
@@ -597,6 +603,7 @@ impl State {
             events: vec![],
             own: vec![],
             todos: vec![],
+            editing_todo: None,
             deleted_todo: None,
             stash: Default::default(),
             screen: Default::default(),
@@ -665,11 +672,35 @@ impl State {
     pub fn searching(&self) -> bool {
         self.quick_tools || !self.draft(Field::Search).trim().is_empty()
     }
+    pub fn commands(&self) -> bool {
+        !self.quick_tools && self.draft(Field::Search).trim_start().starts_with(['>', '＞'])
+    }
+    pub fn result_count(&self) -> usize {
+        if self.commands() {
+            self.results.len()
+        } else {
+            self.results.len().min(crate::views::start::ROWS)
+        }
+    }
     pub fn local_results(&self) -> bool {
         crate::search::local(self.quick_tools, self.draft(Field::Search), &self.results)
     }
     pub fn draft(&self, f: Field) -> &str {
         self.drafts.get(&f).map_or("", |t| t.text.as_str())
+    }
+    /// A menu can stay open while history changes. Recheck the item and draft at activation.
+    pub fn todo_source(&self, id: u64) -> Option<&str> {
+        if self.editing_todo.is_some() || !self.draft(Field::Todo).is_empty() {
+            return None;
+        }
+        let smooth_core::stash::StashKind::Text(text) = &self.stash.get(id)?.kind else {
+            return None;
+        };
+        let text = text.trim();
+        (!text.is_empty() && text.chars().take(241).count() <= 240).then_some(text)
+    }
+    pub fn can_clear_clips(&self) -> bool {
+        self.sort == Sort::All && self.draft(Field::Clips).trim().is_empty() && self.stash.items.iter().any(|i| !i.pinned)
     }
     /// Which of the listed clips to begin with: the one copied last. Those kept for good stand above
     /// it. In a search the best is always the first.
@@ -830,6 +861,30 @@ mod tests {
         timer.paused = None;
         timer.ends = Instant::now();
         assert!(!timer.extend_five());
+    }
+
+    #[test]
+    fn clipboard_drafts_require_short_plain_text_and_never_replace_input() {
+        use smooth_core::stash::StashKind;
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        st.stash.push(StashKind::Text("字".repeat(240)), 1, None);
+        st.stash.push(StashKind::Text("字".repeat(241)), 2, None);
+        st.stash.push(StashKind::Code { code: "123456".into(), from: "demo".into() }, 3, None);
+        st.stash.push(StashKind::Text("   ".into()), 4, None);
+        assert!(st.todo_source(1).is_some());
+        for id in [2, 3, 4, 999] {
+            assert!(st.todo_source(id).is_none());
+        }
+        st.drafts.insert(Field::Todo, TextBox::new("draft"));
+        assert!(st.todo_source(1).is_none());
+        assert!(st.can_clear_clips());
+        st.drafts.insert(Field::Clips, TextBox::new("filter"));
+        assert!(!st.can_clear_clips());
+        st.drafts.clear();
+        for sort in Sort::ALL.into_iter().skip(1) {
+            st.sort = sort;
+            assert!(!st.can_clear_clips());
+        }
     }
 
     #[test]

@@ -2153,6 +2153,7 @@ impl App {
     }
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
+        self.cancel_todo_edit();
         self.st.mixer = false;
         let watch = matches!(w, What::Quick(Quick::Sound));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
@@ -2224,6 +2225,7 @@ impl App {
         self.close_menu();
         self.shown.tip = None;
         let Some(p) = self.shown.panel.take() else { return };
+        self.cancel_todo_edit();
         self.reset_settings_search();
         if p.what == What::Switcher {
             self.clear_switch();
@@ -2905,6 +2907,7 @@ mod tests {
         app.submit(Field::Agenda);
         assert_eq!(app.st.own[0].start, app.st.day.at(780));
         exercise_quick_tools(&mut app);
+        exercise_panels(&mut app);
         exercise_finishes(&mut app);
         exercise_settings_search(&mut app);
         app.open(What::Settings(Page::Games), None, None);
@@ -3043,6 +3046,51 @@ mod tests {
         app.input(Ev::Press(hwnd, Button::Left, x, y));
         app.input(Ev::Release(hwnd, Button::Left, x, y));
     }
+    fn exercise_panels(app: &mut App) {
+        use smooth_core::stash::{Sort, StashKind};
+        use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN, VK_UP};
+        assert!(app.run.hands_off && app.st.todos.is_empty());
+        app.open(What::Start, None, None);
+        click(app, |a| matches!(a, Act::Commands));
+        assert_eq!(app.st.result_count(), 9);
+        app.input(Ev::Key(VK_UP.0));
+        assert_eq!(app.st.selected, 8);
+        app.input(Ev::Key(VK_ESCAPE.0));
+        assert!(!app.st.searching());
+        for c in "＞rl".chars() {
+            app.typed(c);
+        }
+        assert!(app.st.commands() && !app.waiting(Tick::Files));
+        app.message(Msg::Files("＞rl".into(), vec![os::files::Hit { name: "stale".into(), path: "old".into(), folder: false }]));
+        assert_eq!(app.st.results.len(), 1);
+        app.input(Ev::Key(VK_RETURN.0));
+        assert_eq!(app.panel(), Some(&What::Calendar));
+        let old = std::mem::take(&mut app.st.stash);
+        app.st.stash.push(StashKind::Text("https://example.org/demo".into()), 1, None);
+        app.st.stash.push(StashKind::Text("  Write\n  notes  ".into()), 2, None);
+        app.st.stash.items[0].pinned = true;
+        app.open(What::Clips, None, None);
+        assert!(app.st.can_clear_clips());
+        click(app, |a| matches!(a, Act::Sort(Sort::Links)));
+        assert_eq!(app.st.clips.len(), 1);
+        assert!(!app.st.can_clear_clips());
+        app.act(Act::StashClear, app.keyboard());
+        assert!(app.shown.menu.is_none() && app.st.stash.items.len() == 2);
+        click(app, |a| matches!(a, Act::Sort(Sort::Kept)));
+        let id = app.st.clips[0];
+        assert!(app.st.stash.get(id).unwrap().pinned);
+        click(app, |a| matches!(a, Act::StashTodo(_)));
+        assert_eq!(app.panel(), Some(&What::Todos));
+        assert_eq!(app.st.draft(Field::Todo), "Write notes");
+        assert!(app.st.todos.is_empty() && app.st.todo_source(id).is_none());
+        click(app, |a| matches!(a, Act::Submit(Field::Todo)));
+        assert_eq!(app.st.todos.len(), 1);
+        app.act(Act::TodoDelete(0), app.keyboard());
+        app.cancel(Tick::ForgetTodo);
+        app.tick(Tick::ForgetTodo);
+        app.st.stash = old;
+        app.close(false);
+    }
     fn exercise_quick_tools(app: &mut App) {
         use windows::Win32::UI::Input::KeyboardAndMouse::{VK_DOWN, VK_ESCAPE, VK_RETURN};
         assert!(app.run.hands_off);
@@ -3102,7 +3150,24 @@ mod tests {
         assert_eq!(app.st.timer.as_ref().unwrap().paused.unwrap().as_millis(), left + 300_000);
         assert_eq!(app.st.focus_index(), Some(1));
         app.open(What::Todos, None, None);
+        app.st.drafts.insert(Field::Todo, TextBox::new("unsent"));
+        click(app, |a| matches!(a, Act::EditTodo(1)));
+        assert_eq!(app.st.drafts[&Field::RenameTodo].selected(), "午餐 13:00");
+        app.typed('X');
+        app.input(Ev::Key(windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE.0));
+        assert_eq!(app.st.todos[1].text, "午餐 13:00");
+        assert_eq!(app.panel(), Some(&What::Todos));
+        click(app, |a| matches!(a, Act::EditTodo(1)));
+        app.typed(' ');
+        app.submit(Field::RenameTodo);
+        assert_eq!(app.st.editing_todo, Some(1));
+        app.typed('Y');
         click(app, |a| matches!(a, Act::TodoDelete(0)));
+        assert_eq!(app.st.editing_todo, Some(0));
+        click(app, |a| matches!(a, Act::Submit(Field::RenameTodo)));
+        assert_eq!(app.st.todos[0].text, "Y");
+        assert_eq!(app.st.draft(Field::Todo), "unsent");
+        app.st.drafts.remove(&Field::Todo);
         assert_eq!(app.st.focus_index(), Some(0));
         assert!(app.waiting(Tick::ForgetTodo));
         click(app, |a| matches!(a, Act::TodoUndo));

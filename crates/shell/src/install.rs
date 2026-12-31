@@ -372,6 +372,9 @@ mod tests {
             migrate(visual, read, write)?;
             let coast = Path::new(r"E:\App\v0.5.0-preview.10\体验版\Aether.exe");
             migrate(coast, read, write)?;
+            let desk = Path::new(r"E:\App\v0.5.0-preview.11\体验版\Aether.exe");
+            migrate(desk, read, write)?;
+            migrate(coast, read, write)?;
             migrate(visual, read, write)?;
             migrate(current_preview, read, write)?;
             migrate(release, read, write)?;
@@ -381,7 +384,7 @@ mod tests {
             migrate(prior, read, write)?;
             migrate(previous, read, write)?;
             migrate(current, read, write)?;
-            if read() != Some(startup_command(coast)) {
+            if read() != Some(startup_command(desk)) {
                 return Err(wrong("preview upgrade or rollback"));
             }
             Ok(())

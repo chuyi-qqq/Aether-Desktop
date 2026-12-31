@@ -317,7 +317,7 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     f.gap(7.0);
 }
 
-fn tool_icon(p: &smooth_compose::Painter, icon: char, ink: Color) {
+pub(super) fn tool_icon(p: &smooth_compose::Painter, icon: char, ink: Color) {
     match icon {
         g::STASH => {
             p.fill(rect(6., 5., 18., 21.), 4., ink);

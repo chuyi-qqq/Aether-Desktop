@@ -199,10 +199,29 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.pending_only = true;
             What::Todos
         }
+        "todos-edit" => {
+            st.editing_todo = Some(0);
+            st.drafts.insert(Field::RenameTodo, TextBox::new(&st.todos[0].text));
+            st.field = Some(Field::RenameTodo);
+            What::Todos
+        }
         "todos" => What::Todos,
         "notes" => {
             st.tab = Tab::Notes;
             What::Home
+        }
+        "commands" | "commands-filter" | "commands-empty" => {
+            let q = match name {
+                "commands-filter" => "＞日历",
+                "commands-empty" => ">xyz",
+                _ => ">",
+            };
+            st.quick_tools = false;
+            st.drafts.insert(Field::Search, TextBox::new(q));
+            st.field = Some(Field::Search);
+            st.selected = 0;
+            st.results = crate::search::results(st, q);
+            What::Start
         }
         "start" => What::Start,
         "tools" | "tools-rate" | "tools-day" | "tools-interval" | "tools-colour" | "tools-invalid" => {
@@ -230,8 +249,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Start
         }
         "code" => What::Code,
-        "clips" | "clips-pictures" | "clips-search" | "clips-empty" | "shot" | "pill-shot" => {
+        "clips" | "clips-kept" | "clips-links" | "clips-pictures" | "clips-search" | "clips-empty" | "shot" | "pill-shot" => {
             copy(st);
+            if name.ends_with("kept") {
+                st.sort = Sort::Kept;
+            }
+            if name.ends_with("links") {
+                st.sort = Sort::Links;
+            }
             if name.ends_with("pictures") {
                 st.sort = Sort::Pictures;
             }
@@ -824,7 +849,12 @@ pub(crate) fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> Sta
         st.stash.push(k, utc - t, None);
     }
     st.stash.items[1].pinned = true;
-    st.todos = [("Send the invoice", false), ("Water the plants", false), ("Book train tickets", true)].iter().map(|t| Todo { id: None, text: t.0.into(), done: t.1, day }).collect();
+    let tasks = if smooth_core::i18n::tag().starts_with("zh") {
+        ["整理周末徒步路线", "给阳台的薄荷浇水", "预订返程车票"]
+    } else {
+        ["Send the invoice", "Water the plants", "Book train tickets"]
+    };
+    st.todos = tasks.into_iter().enumerate().map(|(i, text)| Todo { id: None, text: text.into(), done: i == 2, day }).collect();
     let ev = |t: &str, place: &str, d: i64, m: i64, len: i64| Event { title: t.into(), place: place.into(), start: day.add(d).at(m), end: day.add(d).at(m + len), all_day: false };
     st.events = vec![ev("Design review", "Small room", 0, 990, 45), ev("Dinner with Ola", "", 0, 1140, 90), ev("Dentist", "", 2, 600, 30), ev("Release day", "", 4, 540, 60)];
     st.own = vec![OwnEvent { title: "Call the bank".into(), start: day.at(17 * 60 + 30) }];
@@ -875,6 +905,13 @@ mod control_tests {
             let ctx = Ctx { tools: true, apps: 4, monitor: 1, w, h };
             for name in [
                 "start",
+                "commands",
+                "commands-filter",
+                "commands-empty",
+                "clips-kept",
+                "clips-links",
+                "clips-search",
+                "todos-edit",
                 "search",
                 "tools",
                 "tools-rate",
@@ -946,6 +983,23 @@ mod control_tests {
                     }
                     let spots = &ui.out.spots;
                     match name {
+                        "start" => {
+                            assert!(spots.iter().any(|s| matches!(s.act, Act::Commands)));
+                            assert_eq!(spots.iter().filter(|s| matches!(s.act, Act::Open(What::Calendar | What::Todos | What::Focus))).count(), if h >= 530. { 3 } else { 0 });
+                        }
+                        "commands" | "commands-filter" | "commands-empty" => {
+                            assert!(st.commands() && st.local_results());
+                            assert_eq!(ui.out.body.is_some(), name != "commands-empty");
+                            assert!(spots.iter().any(|s| matches!(s.act, Act::QuickTools(None))));
+                        }
+                        "clips-kept" | "clips-links" | "clips-search" => {
+                            assert!(!spots.iter().any(|s| matches!(s.act, Act::StashClear)));
+                            assert_eq!(spots.iter().filter(|s| matches!(s.act, Act::Sort(_))).count(), Sort::ALL.len());
+                        }
+                        "todos-edit" => {
+                            assert!(spots.iter().any(|s| matches!(s.act, Act::Field(Field::RenameTodo))));
+                            assert!(spots.iter().any(|s| matches!(s.act, Act::Submit(Field::RenameTodo))));
+                        }
                         "search" => assert!(ui.out.body.is_some()),
                         "weather" | "weather-empty" => {
                             assert!(r.h <= h - 24.);
@@ -1209,6 +1263,12 @@ mod control_tests {
                 cases.push(What::CodexDone);
                 let states = [
                     "start",
+                    "commands",
+                    "commands-filter",
+                    "commands-empty",
+                    "todos-edit",
+                    "clips-kept",
+                    "clips-links",
                     "home",
                     "month",
                     "week",
@@ -1261,6 +1321,9 @@ mod control_tests {
                             || name.starts_with("pill-")
                             || name.starts_with("focus")
                             || name.starts_with("todos")
+                            || name.starts_with("commands")
+                            || name.starts_with("clips")
+                            || name == "home"
                             || name == "month"
                             || name == "notes"
                             || name == "search"

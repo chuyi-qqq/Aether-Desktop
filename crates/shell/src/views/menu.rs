@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! Right-click menus.
 use crate::search;
 use crate::state::*;
@@ -116,6 +116,7 @@ fn controls(st: &State, control: &Control) -> Vec<Option<Item>> {
         Control::Todo(index) => {
             let mut v = vec![];
             if let Some(t) = st.todos.get(*index) {
+                v.push(i(g::EDIT, tr("Edit task"), Act::EditTodo(*index)));
                 if !t.done && st.timer.is_none() {
                     v.push(i(g::FOCUS, tr("Focus"), Act::TodoFocus(*index)));
                 }
@@ -273,7 +274,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                     ("结束进程可能丢失未保存的内容", Act::EndProcess(*pid))
                 }
                 Confirm::RestoreLayout => ("恢复当前预设、排序和窗口位置？", Act::Set(std::rc::Rc::new(smooth_core::config::Config::restore_layout))),
-                Confirm::Clipboard => ("清空剪贴板历史？", Act::StashClear),
+                Confirm::Clipboard => (tr("Clear all unpinned items?"), Act::StashClear),
                 Confirm::Notes => ("清除当前通知？", Act::NotesClear),
                 Confirm::Power(s) => (
                     match s {
@@ -423,6 +424,9 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 i(if x.pinned { g::UNPIN } else { g::PIN }, if x.pinned { tr("Unpin") } else { tr("Keep") }, Act::StashPin(*id)),
                 None,
             ];
+            if st.todo_source(*id).is_some() {
+                v.push(i(g::TODO, tr("Add a to-do"), Act::StashTodo(*id)));
+            }
             match &x.kind {
                 StashKind::Files(f) => {
                     if let Some(f) = f.first() {

@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! The controls. A view is a function that draws itself and says what can be clicked;
 //! anything that has to move is declared here and carried out by the compositor.
 use crate::state::*;
@@ -100,7 +100,7 @@ fn secondary(act: &Act) -> Act {
         Act::Open(What::Settings(Page::Desktop)) => Control::Theme,
         Act::Open(What::Settings(Page::Games)) => Control::Notifications,
         Act::Toggle(What::Widget(i)) | Act::Open(What::Widget(i)) => return widget_menu(*i),
-        Act::Toggle(What::Start) | Act::Open(What::Start) | Act::QuickTools(_) | Act::JumpStart(_) => Control::Start,
+        Act::Toggle(What::Start) | Act::Open(What::Start) | Act::Commands | Act::QuickTools(_) | Act::JumpStart(_) => Control::Start,
         Act::Toggle(What::Home) | Act::Open(What::Home) => Control::Module(Page::Home),
         Act::Toggle(What::Switcher) | Act::Open(What::Switcher) => Control::Module(Page::Keys),
         Act::Toggle(What::Weather) | Act::Open(What::Weather) | Act::Town(_) => Control::Feeds(false),
@@ -109,7 +109,7 @@ fn secondary(act: &Act) -> Act {
         Act::ViewCodex | Act::CopyCode | Act::NotesClear | Act::Tab(Tab::Notes) => Control::Notifications,
         Act::NoteOpen(id) | Act::NoteDismiss(id) => Control::Note(*id),
         Act::Open(What::Focus) | Act::Toggle(What::Focus) | Act::Timer(_) | Act::TimerStop | Act::TimerPause | Act::TimerExtend | Act::Focus => Control::Clock,
-        Act::TodoDone(n) | Act::TodoFocus(n) | Act::TodoDelete(n) => Control::Todo(*n),
+        Act::EditTodo(n) | Act::TodoDone(n) | Act::TodoFocus(n) | Act::TodoDelete(n) => Control::Todo(*n),
         Act::TodoFinish(_) | Act::TodoUndo | Act::PendingOnly(_) | Act::Open(What::Todos) | Act::Toggle(What::Todos) | Act::Tab(Tab::Todo) => Control::Module(Page::Home),
         Act::Open(What::Calendar) | Act::Toggle(What::Calendar) | Act::Day(_) | Act::Month | Act::EventDelete(_) => Control::Date,
         Act::ScreenDay(_) => Control::TimeUsed,
@@ -120,7 +120,7 @@ fn secondary(act: &Act) -> Act {
         Act::App(id) => return Act::Open(What::Menu(Menu::App(id.clone()))),
         Act::Launch(id) => return Act::Open(What::Menu(Menu::StartApp(id.clone()))),
         Act::Tab(Tab::Stash) | Act::Open(What::Clips) | Act::Toggle(What::Clips) | Act::StashClear | Act::Sort(_) => Control::Clipboard,
-        Act::StashPin(id) | Act::StashCopy(id) | Act::StashDelete(id) | Act::Paste(id) => return Act::Open(What::Menu(Menu::Stash(*id))),
+        Act::StashTodo(id) | Act::StashPin(id) | Act::StashCopy(id) | Act::StashDelete(id) | Act::Paste(id) => return Act::Open(What::Menu(Menu::Stash(*id))),
         Act::Edit(p) | Act::Reveal(p) if crate::device::local_file(p) => return Act::Open(What::Menu(Menu::File(p.clone()))),
         Act::Copy(_) => Control::Clipboard,
         Act::Slide(Slide::Tint) => Control::Theme,
@@ -184,6 +184,7 @@ pub mod g {
     pub const LEFT: char = '\u{E76B}';
     pub const DOWN: char = '\u{E70D}';
     pub const UP: char = '\u{E70E}';
+    pub const UNDO: char = '\u{E7A7}';
     pub const BACK: char = '\u{E72B}';
     pub const FOLDER: char = '\u{E8B7}';
     pub const FILE: char = '\u{E8A5}';

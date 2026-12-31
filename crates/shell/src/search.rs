@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! What typing in Start finds.
 use crate::state::*;
 use crate::ui::g;
@@ -96,7 +96,7 @@ pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
 }
 
 pub fn local(tools: bool, query: &str, hits: &[Hit]) -> bool {
-    tools || query.trim_start().starts_with(['=', '＝']) || hits.first().is_some_and(|h| matches!(h.act, Act::Copy(_)))
+    tools || query.trim_start().starts_with(['=', '＝', '>', '＞']) || hits.first().is_some_and(|h| matches!(h.act, Act::Copy(_)))
 }
 
 pub fn sample_draft(sample: &str) -> smooth_core::edit::TextBox {
@@ -168,9 +168,44 @@ fn answers(value: quick_tools::Answer) -> Vec<Hit> {
     vec![h]
 }
 
+// Only built-in panels belong here. Even an empty or unrecognised command stays local.
+fn panels(query: &str) -> Vec<Hit> {
+    let actions = [
+        (tr("Calendar"), "calendar date agenda 日历 日期 日程 rili rl", g::CALENDAR, What::Calendar),
+        (tr("To do"), "todo task 待办 任务 清单 daiban db", g::TODO, What::Todos),
+        (tr("Focus"), "focus timer 专注 计时 番茄 zhuanzhu zz", g::FOCUS, What::Focus),
+        (tr("Clipboard"), "clipboard copy paste 剪切板 剪贴板 复制 粘贴 jiantieban jtb", g::STASH, What::Clips),
+        (tr("Weather"), "weather forecast 天气 预报 tianqi tq", g::SUN, What::Weather),
+        (tr("Music"), "music media player 音乐 播放器 媒体 yinyue yy", g::HEADPHONES, What::Player),
+        (tr("Quick settings"), "quick control center 控制中心 快捷设置 kz", g::SETTINGS, What::Quick(Quick::Main)),
+        (tr("Home"), "home 主页 暂存区 zhuye zy", g::HOME, What::Home),
+        (tr("Settings"), "settings theme 设置 桌面美化 shezhi sz", g::BRUSH, What::Settings(Page::Desktop)),
+    ];
+    let lower = query.to_lowercase();
+    let chinese = smooth_core::i18n::tag().starts_with("zh");
+    let mut out = Vec::new();
+    for (label, aliases, glyph, panel) in actions {
+        let name = label.to_lowercase();
+        if lower.split_whitespace().all(|w| name.contains(w) || aliases.contains(w)) {
+            let exact = name == lower || aliases.split_whitespace().any(|a| a == lower);
+            // The first keyword is the English shortcut, the last is the pinyin abbreviation.
+            let mut words = aliases.split_whitespace();
+            let key = if chinese { words.next_back() } else { words.next() }.unwrap_or(label);
+            out.push(hit(label, &format!(">{key}"), IconRef::Glyph(glyph), tr("Command"), Act::Open(panel), i32::from(exact)));
+        }
+    }
+    out.sort_by_key(|h| std::cmp::Reverse(h.score));
+    out
+}
+
 /// Everything that can be answered at once. File matches arrive later.
 pub fn results(st: &State, query: &str) -> Vec<Hit> {
     let q = query.trim();
+    if !st.quick_tools {
+        if let Some(filter) = q.strip_prefix(['>', '＞']) {
+            return panels(filter.trim());
+        }
+    }
     let tools = st.quick_tools || q.starts_with(['=', '＝']);
     let input = q.strip_prefix(['=', '＝']).unwrap_or(q).trim();
     if input.is_empty() {
@@ -280,6 +315,38 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         st.apps = ["Notepad", "Notion", "Steam", "Calculator"].iter().map(|n| smooth_platform::apps::App { id: n.to_lowercase(), name: n.to_string(), ..Default::default() }).collect();
         st
+    }
+    #[test]
+    fn every_displayed_shortcut_opens_the_panel_it_labels() {
+        for item in panels("") {
+            let target = panels(&item.sub[1..]);
+            assert!(matches!((&item.act, &target[0].act), (Act::Open(a),Act::Open(b)) if a==b));
+        }
+        for key in ["rl", "db", "zz", "jtb", "tq", "yy", "kz", "zy", "sz"] {
+            assert_eq!(panels(key).len(), 1);
+        }
+    }
+    #[test]
+    fn panel_commands_are_local_and_never_run_system_actions() {
+        let mut st = state();
+        let previous = [file_hit(&smooth_platform::files::Hit { name: "old".into(), path: "old".into(), folder: false })];
+        for q in [">", "  ＞ 日历", ">FOCUS", ">jtb", ">todo", ">shutdown", ">2+2"] {
+            let hits = refresh(&st, q, &previous);
+            assert!(local(false, q, &hits));
+            assert!(hits.iter().all(|v| matches!(v.act, Act::Open(_))));
+            assert_eq!(
+                hits.len(),
+                match q {
+                    ">" => 9,
+                    ">shutdown" | ">2+2" => 0,
+                    _ => 1,
+                }
+            );
+        }
+        assert!(matches!(results(&st, ">sz")[0].act, Act::Open(What::Settings(Page::Desktop))));
+        assert!(matches!(results(&st, ">zz")[0].act, Act::Open(What::Focus)));
+        st.quick_tools = true;
+        assert!(results(&st, ">todo").is_empty());
     }
     #[test]
     fn tools_keep_invalid_queries_local_and_offer_copy_variants() {
