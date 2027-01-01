@@ -1,3 +1,4 @@
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! Devices shared by the whole process, and surfaces to paint on.
 use crate::painter::{Painter, Shared};
 use std::cell::{Cell, RefCell};
@@ -44,16 +45,25 @@ fn d3d_device() -> Result<ID3D11Device> {
     }
 }
 
+// The D3D device is thread-safe. All other graphics objects stay on the UI thread.
+pub struct PendingDevice(Option<std::thread::JoinHandle<Result<ID3D11Device>>>);
 impl Gfx {
-    /// The calling thread needs a dispatcher queue.
+    pub fn prepare() -> PendingDevice {
+        PendingDevice(std::thread::Builder::new().name("graphics".into()).spawn(d3d_device).ok())
+    }
     pub fn new() -> Result<Rc<Gfx>> {
+        Self::finish(PendingDevice(None))
+    }
+    /// The calling thread needs a dispatcher queue.
+    pub fn finish(pending: PendingDevice) -> Result<Rc<Gfx>> {
         unsafe {
             let compositor = Compositor::new()?;
             let factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
-            let d3d = d3d_device()?;
+            let shared = Rc::new(Shared::new(&factory)?);
+            let d3d = pending.0.and_then(|worker| worker.join().ok()).unwrap_or_else(d3d_device)?;
             let device = factory.CreateDevice(&d3d.cast::<IDXGIDevice>()?)?;
             let surfaces = compositor.cast::<ICompositorInterop>()?.CreateGraphicsDevice(&device)?;
-            Ok(Rc::new(Gfx { compositor, shared: Rc::new(Shared::new(&factory)?), factory, device: RefCell::new(device), d3d: RefCell::new(d3d), surfaces, generation: Cell::new(1) }))
+            Ok(Rc::new(Gfx { compositor, shared, factory, device: RefCell::new(device), d3d: RefCell::new(d3d), surfaces, generation: Cell::new(1) }))
         }
     }
     /// Only what is needed to measure text.

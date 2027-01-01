@@ -48,6 +48,7 @@ pub enum Tick {
     Look,
     Cover,
     Tip,
+    Orbit,
     /// The pointer left a preview.
     Unhover,
     /// Nothing has come of what was started.
@@ -294,6 +295,9 @@ fn keep_timer(timer: Option<&Timer>) -> KeptTimer {
 
 impl App {
     pub fn new(run: Run) -> Result<App> {
+        #[cfg(test)]
+        let measure = Instant::now();
+        let graphics = Gfx::prepare();
         let _ = std::fs::create_dir_all(util::data_dir());
         let path = file("config.toml");
         let first = !path.try_exists().map_err(|_| data_error("config.toml"))?;
@@ -310,7 +314,7 @@ impl App {
         let host = win::host()?;
         win::publish_providers(host, &cfg.managers);
         let (link, rx) = Link::new(host);
-        let gfx = Gfx::new()?;
+        let gfx = Gfx::finish(graphics)?;
         gfx.shared.set_family(&cfg.look.font);
         let mut st = State::new(cfg, look);
         st.user = util::user_name();
@@ -408,6 +412,14 @@ impl App {
         // take_over reserves space after asking Explorer to hide its bar. Reserving it
         // in build would queue a strip helper per screen ahead of that request.
         a.look_around();
+        // Submit the first frame before waiting on Explorer and indexing applications.
+        a.settle();
+        drop(a.gfx.compositor.RequestCommitAsync());
+        #[cfg(test)]
+        if std::env::var_os("AETHER_BENCH_ONLY").is_some() {
+            eprintln!("first frame us={}", measure.elapsed().as_micros());
+        }
+        a.refresh_power();
         a.take_over();
         // Everything else arrives while the bar is already there.
         wins::watch(a.link.post(Msg::Windows));
@@ -428,7 +440,6 @@ impl App {
             a.st.autostart = crate::install::autostart();
         }
         if first && !run.startup && !run.hands_off && !a.game && !a.st.background_game {
-            a.refresh(topic::ALL);
             a.open(What::Settings(Page::Desktop), None, None);
         }
         Ok(a)
@@ -647,8 +658,13 @@ impl App {
             self.cancel(Tick::Stats);
         }
         let panel = self.shown.panel.as_ref().map(|p| &p.what);
-        let countdown = self.visible() && self.st.timer.is_some() && !self.game && (matches!(panel, Some(What::Focus | What::Home)) || self.on_bar(Island::Pill) && self.st.pill() == Pill::Timer);
-        let player = matches!(panel, Some(What::Player)) || self.st.cfg.bar.dual() && matches!(panel, Some(What::Quick(Quick::Main)));
+        let countdown = self.visible()
+            && self.st.timer.is_some()
+            && !self.game
+            && (self.screens.iter().any(|s| s.surface(Slot::Orbit).is_some()) || matches!(panel, Some(What::Focus | What::Home)) || self.on_bar(Island::Pill) && self.st.pill() == Pill::Timer);
+        let player = self.st.orbit_open && !self.st.orbit_tools && self.screens.iter().any(|s| s.surface(Slot::Orbit).is_some())
+            || matches!(panel, Some(What::Player))
+            || self.st.cfg.bar.dual() && matches!(panel, Some(What::Quick(Quick::Main)));
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
         if self.visible()
             && !self.game
@@ -831,6 +847,10 @@ impl App {
                 self.after(Tick::Look, 2000);
             }
             Tick::Cover => taskbar::cover_again(),
+            Tick::Orbit => {
+                self.st.orbit_open = false;
+                self.dirty |= topic::VIEW;
+            }
             Tick::Tip => self.show_tip(),
             Tick::Unhover => {
                 if self.soft {
@@ -1341,7 +1361,15 @@ impl App {
             }
             Msg::Net(n) => {
                 if st.net != n {
+                    let stale = st.wifi_ask.as_ref().is_some_and(|id| !n.asking_for(id));
                     st.net = n;
+                    if stale {
+                        if self.st.field == Some(Field::WifiPassword) {
+                            self.set_field(None);
+                        }
+                        self.forget_password();
+                        self.dirty |= topic::VIEW;
+                    }
                     self.dirty |= topic::NET;
                 }
             }
@@ -1605,9 +1633,6 @@ impl App {
             self.st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
         }
         self.restyle();
-        // Both take a while to answer, and the panel that shows them should open complete.
-        let _ = self.to.light.send(power::Cmd::Refresh);
-        let _ = self.to.power.send(power::Pick::Refresh);
         Ok(())
     }
     /// Screens came, went or changed size.
@@ -1642,6 +1667,7 @@ impl App {
         self.grab = crate::input::Grab::None;
         self.gfx.recover();
         if self.build().is_ok() {
+            self.refresh_power();
             if self.failed >= GIVE_BACK {
                 self.take_over();
             } else {
@@ -1880,6 +1906,7 @@ impl App {
             return;
         }
         self.game = game;
+        self.st.orbit_open = false;
         let _ = self.to.media.send(media::Cmd::Quiet(game));
         if game {
             self.st.performance.clear();
@@ -1908,7 +1935,8 @@ impl App {
             self.pasting = None;
             self.passing = None;
             self.tray_click = None;
-            for t in [Tick::Reveal, Tick::Tip, Tick::Haul, Tick::Switcher, Tick::Paste, Tick::Passing, Tick::TrayClick, Tick::TrayMenu, Tick::Hop, Tick::Unhover, Tick::Land, Tick::Level] {
+            for t in [Tick::Reveal, Tick::Orbit, Tick::Tip, Tick::Haul, Tick::Switcher, Tick::Paste, Tick::Passing, Tick::TrayClick, Tick::TrayMenu, Tick::Hop, Tick::Unhover, Tick::Land, Tick::Level]
+            {
                 self.cancel(t);
             }
             self.demand();
@@ -1939,7 +1967,10 @@ impl App {
         for n in 0..self.screens.len() {
             let id = self.screens[n].m.id;
             let full = self.covered.contains(&id);
-            self.screens[n].keep_off(&self.st, full);
+            if self.screens[n].keep_off(&self.st, full) && self.st.cfg.general.orbit && self.screens[n].m.primary {
+                self.st.orbit_open = false;
+                self.dirty |= topic::VIEW;
+            }
             let s = &self.screens[n];
             let away = full || self.st.cfg.bar.hide == Hide::Always || self.reached.contains(&id);
             // It does not leave from under the pointer, except for something that is full screen.
@@ -2090,9 +2121,10 @@ impl App {
                 return s.island(island).or_else(|| s.island(Island::Pill));
             }
             // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
-            let target = if matches!(what, What::Quick(_)) { &What::Quick(Quick::Main) } else { &what };
+            let target = &what;
             let bar = s.surface(Slot::Bar(island)).or_else(|| s.surface(Slot::Bar(Island::Pill)))?;
-            let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
+            let find = |target: &What| bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
+            let button = find(target).or_else(|| if matches!(what, What::Quick(_)) { find(&What::Quick(Quick::Main)) } else { None });
             Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
         });
         let fresh = self.panel() != Some(&what);
@@ -2153,8 +2185,12 @@ impl App {
     }
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
+        self.st.orbit_open = false;
+        self.cancel(Tick::Orbit);
         self.cancel_todo_edit();
         self.st.mixer = false;
+        self.st.active_audio = false;
+        self.forget_password();
         let watch = matches!(w, What::Quick(Quick::Sound));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
@@ -2175,18 +2211,19 @@ impl App {
                 self.st.day = self.st.today();
             }
             What::Home => self.st.now = util::local_now(),
-            What::Quick(q) => {
-                let _ = self.to.power.send(power::Pick::Refresh);
-                let _ = self.to.light.send(power::Cmd::Refresh);
-                match q {
-                    Quick::Wifi | Quick::Bluetooth => {
-                        self.forget_password();
-                        self.after(Tick::Rescan, 0);
-                    }
-                    Quick::Main | Quick::Power => self.after(Tick::Rescan, 0),
-                    _ => {}
+            What::Quick(q) => match q {
+                Quick::Main => {
+                    let _ = self.to.light.send(power::Cmd::Refresh);
+                    self.after(Tick::Rescan, 0);
                 }
-            }
+                Quick::Wifi | Quick::Bluetooth | Quick::Power => self.after(Tick::Rescan, 0),
+                Quick::Sound => {
+                    if self.st.net.bluetooth == Some(true) {
+                        let _ = self.to.net.send(net::Cmd::Devices);
+                    }
+                }
+                Quick::Tray => {}
+            },
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.request_quota(false),
             What::Widget(Island::ScreenTime) => {
@@ -2208,7 +2245,9 @@ impl App {
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
-                self.st.autostart = crate::install::autostart();
+                if matches!(page, Page::General | Page::Desktop) {
+                    self.st.autostart = crate::install::autostart();
+                }
             }
             _ => {}
         }
@@ -2835,6 +2874,10 @@ mod tests {
             windows::Win32::System::Ole::OleInitialize(None)?;
         }
         let mut app = App::new(Run { trial: true, hands_off: true, screens: 1, startup: false })?;
+        if std::env::var_os("AETHER_BENCH_ONLY").is_some() {
+            assert!(!app.screens.is_empty());
+            return app.leave();
+        }
         app.motion.reduced = true;
         assert!(!app.screens.is_empty());
         let until = Instant::now() + Duration::from_secs(60);
@@ -2852,6 +2895,7 @@ mod tests {
         assert!(app.screens[0].side.shows(Island::Apps));
         exercise_qq_tray(&mut app);
         exercise_status_controls(&mut app);
+        exercise_devices(&mut app);
         exercise_drag(&mut app);
         exercise_seek(&mut app);
         app.open(What::Focus, None, None);
@@ -2910,6 +2954,7 @@ mod tests {
         exercise_panels(&mut app);
         exercise_finishes(&mut app);
         exercise_settings_search(&mut app);
+        exercise_island(&mut app);
         app.open(What::Settings(Page::Games), None, None);
         app.refresh(topic::ALL);
         assert!(matches!(app.panel(), Some(What::Settings(Page::Games))));
@@ -2973,6 +3018,56 @@ mod tests {
         Ok(())
     }
 
+    fn exercise_devices(app: &mut App) {
+        use os::{audio, net};
+        use std::sync::mpsc::channel;
+        // Capture every request from this hidden window. Never adjust a physical device.
+        assert!(app.run.hands_off);
+        let (audio_tx, rx) = channel();
+        let (net_tx, nrx) = channel();
+        let old_audio = std::mem::replace(&mut app.to.audio, audio_tx);
+        let old_net = std::mem::replace(&mut app.to.net, net_tx);
+        let demo = crate::render::demo(false, None, None);
+        let saved_sound = std::mem::replace(&mut app.st.sound, demo.sound);
+        let saved_net = std::mem::replace(&mut app.st.net, demo.net);
+        app.st.sound.muted = true;
+        app.open(What::Quick(Quick::Main), None, None);
+        click(app, |a| matches!(a, Act::Open(What::Quick(Quick::Sound))));
+        assert_eq!(app.panel(), Some(&What::Quick(Quick::Sound)));
+        assert!(!rx.try_iter().any(|cmd| matches!(cmd, audio::Cmd::ToggleMute | audio::Cmd::Volume(_))));
+        click(app, |a| matches!(a, Act::ActiveAudio));
+        assert!(app.st.active_audio);
+        click(app, |a| matches!(a, Act::Slide(Slide::Volume)));
+        assert!((app.st.sound.volume - 0.5).abs() < 0.02 && !app.st.sound.muted);
+        let cmds: Vec<_> = rx.try_iter().collect();
+        assert!(cmds.iter().any(|c| matches!(c,audio::Cmd::Volume(v) if (v-0.5).abs()<0.02)));
+        assert!(!cmds.iter().any(|c| matches!(c, audio::Cmd::ToggleMute)));
+        let exe = app.st.sound.sessions[1].exe.clone();
+        app.slide_to(&Slide::App(exe.clone()), 0.31);
+        assert!(!app.st.sound.sessions[1].muted && app.st.sound.sessions[1].volume == 0.31);
+        assert!(rx.try_iter().any(|c| matches!(c,audio::Cmd::Session(id,v) if id==exe && v==0.31)));
+        app.open(What::Quick(Quick::Wifi), None, None);
+        assert!(!app.st.active_audio);
+        app.act(Act::Disconnect("stale".into()), app.keyboard());
+        assert!(!nrx.try_iter().any(|cmd| matches!(cmd, net::Cmd::Disconnect(_))));
+        click(app, |a| matches!(a, Act::Disconnect(_)));
+        assert!(nrx.try_iter().any(|cmd| matches!(cmd,net::Cmd::Disconnect(id) if id=="Lighthouse")));
+        app.act(Act::Connect("Library".into(), true), app.keyboard());
+        assert_eq!(app.st.field, Some(Field::WifiPassword));
+        app.st.drafts.insert(Field::WifiPassword, TextBox::new("fixture"));
+        let mut offline = app.st.net.clone();
+        offline.networks.clear();
+        app.message(Msg::Net(offline));
+        assert!(app.st.field.is_none() && app.st.wifi_ask.is_none() && !app.st.drafts.contains_key(&Field::WifiPassword));
+        assert!(!nrx.try_iter().any(|cmd| matches!(cmd, net::Cmd::Connect(..))));
+        app.close(false);
+        app.settle();
+        app.st.sound = saved_sound;
+        app.st.net = saved_net;
+        app.to.audio = old_audio;
+        app.to.net = old_net;
+    }
+
     fn exercise_status_controls(app: &mut App) {
         use crate::{
             indicator::{Action, Snapshot},
@@ -3028,7 +3123,7 @@ mod tests {
         use crate::win::Button;
         app.settle();
         let s = &app.screens[0];
-        let (slot, page) = [Slot::Pop, Slot::Sheet, Slot::Bar(Island::Workspace), Slot::Bar(Island::Pill), Slot::Bar(Island::Apps)]
+        let (slot, page) = [Slot::Pop, Slot::Sheet, Slot::Bar(Island::Workspace), Slot::Bar(Island::Pill), Slot::Bar(Island::Apps), Slot::Bar(Island::Status)]
             .into_iter()
             .find_map(|slot| s.surface(slot).filter(|p| Some(&p.what) == app.panel()).map(|p| (slot, &p.page)))
             .unwrap();
@@ -3046,15 +3141,47 @@ mod tests {
         app.input(Ev::Press(hwnd, Button::Left, x, y));
         app.input(Ev::Release(hwnd, Button::Left, x, y));
     }
+    fn exercise_island(app: &mut App) {
+        use crate::win::Button;
+        app.close(false);
+        app.open(What::Settings(Page::Desktop), None, None);
+        app.settle();
+        let nav = &app.screens[0].surface(Slot::Sheet).unwrap().page.out.spots;
+        assert!(nav.iter().any(|s| matches!(&s.act,Act::Url(url) if url=="ms-settings:")));
+        assert!(nav.iter().any(|s| s.label == "应用设置"));
+        assert!(!nav.iter().any(|s| matches!(s.label.as_str(), "系统设置" | "接管系统设置入口")));
+        click_where(app, |s| s.label == "灵动岛");
+        app.close(false);
+        app.covered.clear();
+        app.refresh(topic::ALL);
+        let s = &app.screens[0];
+        let r = s.surface(Slot::Orbit).expect("island off").rect;
+        let (h, x, y) = (s.input, s.m.x + (r.cx() * s.scale).round() as i32, s.m.y + (r.cy() * s.scale).round() as i32);
+        app.input(Ev::Press(h, Button::Left, x, y));
+        app.input(Ev::Release(h, Button::Left, x, y));
+        app.settle();
+        assert!(app.st.orbit_open);
+        app.point(0, None);
+        assert!(app.waiting(Tick::Orbit));
+        app.point(0, Some((r.cx(), r.cy())));
+        assert!(!app.waiting(Tick::Orbit));
+        app.point(0, None);
+        app.tick(Tick::Orbit);
+        app.settle();
+        assert!(!app.st.orbit_open);
+        app.set(|c| c.general.orbit = false);
+        app.settle();
+        assert!(app.screens[0].surface(Slot::Orbit).is_none());
+    }
     fn exercise_panels(app: &mut App) {
         use smooth_core::stash::{Sort, StashKind};
         use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN, VK_UP};
         assert!(app.run.hands_off && app.st.todos.is_empty());
         app.open(What::Start, None, None);
         click(app, |a| matches!(a, Act::Commands));
-        assert_eq!(app.st.result_count(), 9);
+        assert_eq!(app.st.result_count(), 14);
         app.input(Ev::Key(VK_UP.0));
-        assert_eq!(app.st.selected, 8);
+        assert_eq!(app.st.selected, 13);
         app.input(Ev::Key(VK_ESCAPE.0));
         assert!(!app.st.searching());
         for c in "＞rl".chars() {

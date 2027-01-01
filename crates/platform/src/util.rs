@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! Small helpers shared by the other modules.
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -157,7 +157,7 @@ pub struct SystemLook {
     pub accent: Option<u32>,
 }
 /// The language Windows shows itself in, such as `pl-PL`. The region is set on its own there and says nothing about it.
-fn ui_language() -> String {
+pub fn ui_language() -> String {
     language_name(unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() })
 }
 fn language_name(id: u16) -> String {

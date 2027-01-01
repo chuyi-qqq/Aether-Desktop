@@ -250,6 +250,11 @@ impl App {
         let hit = at.and_then(|(x, y)| self.screens[n].hit(&self.st, x, y)).filter(|(s, _)| self.shown.menu.is_none() || *s == Slot::Menu).map(|(s, p)| (win, s, p));
         self.pointer = at.map(|(x, y)| (win, x, y));
         let over_apps = self.st.cfg.bar.magnify && !self.motion.reduced && matches!(hit, Some((_, Slot::Bar(Island::Apps), _)));
+        if matches!(hit, Some((_, Slot::Orbit, _))) {
+            self.cancel(Tick::Orbit);
+        } else if self.st.orbit_open && !self.waiting(Tick::Orbit) {
+            self.after(Tick::Orbit, 420);
+        }
         if hit == self.hover {
             if let (true, Some((x, _))) = (over_apps, at) {
                 self.screens[n].lens_to(x);
@@ -607,19 +612,19 @@ impl App {
     pub fn slide_to(&mut self, s: &Slide, v: f32) {
         match s {
             Slide::Volume => {
-                if self.st.sound.muted && v > 0.0 {
-                    let _ = self.to.audio.send(audio::Cmd::ToggleMute);
-                }
+                // The worker sets mute deterministically after setting the volume. A separate
+                // toggle would briefly restore the previous (possibly much louder) level.
                 self.st.sound.volume = v;
-                if v > 0. {
-                    self.st.sound.muted = false;
-                }
+                self.st.sound.muted = v <= 0.001;
                 let _ = self.to.audio.send(audio::Cmd::Volume(v));
                 self.dirty |= topic::SOUND;
             }
             Slide::App(exe) => {
                 for x in self.st.sound.sessions.iter_mut().filter(|x| x.exe == *exe) {
                     x.volume = v;
+                    if v > 0. {
+                        x.muted = false;
+                    }
                 }
                 let _ = self.to.audio.send(audio::Cmd::Session(exe.clone(), v));
                 self.dirty |= topic::SOUND;

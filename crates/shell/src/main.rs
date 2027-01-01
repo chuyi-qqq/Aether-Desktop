@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod acts;
 mod aether;
@@ -40,6 +40,7 @@ use windows::Win32::UI::HiDpi::*;
 const HELP: &str = "Aether [option]
   (nothing)     start, or open the settings of the running copy
   --try         start beside the Windows taskbar: nothing is hidden, no keys are taken
+  --system-settings  open Windows Settings
   --files [dir] open the file manager
   --tasks       open the task manager
   --performance  open the performance view when supported
@@ -71,9 +72,14 @@ fn main() {
         }
     };
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
-    smooth_core::i18n::set_language(util::system_look().language);
+    smooth_core::i18n::set_language(smooth_core::i18n::detect(&util::ui_language()));
     match first {
         "" | "--try" | "--startup" | "--via-desktop" => run(first == "--try", first == "--startup", first == "--via-desktop" || arg(1) == "--via-desktop"),
+        "--system-settings" => {
+            if !util::open("ms-settings:") {
+                std::process::exit(1);
+            }
+        }
         "--file-options" => device::show_files(arg(1), arg(2)),
         "--device-options" => device::show(arg(1), arg(2)),
         "--files" | "--folder" | "--tasks" | "--performance" => {

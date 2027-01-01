@@ -10,14 +10,16 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.11/Aether-Desktop-v0.5.0-preview.11-Windows-x64.zip"><strong>Download for Windows ↓</strong></a>　·
-  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/tag/v0.5.0-preview.11">v0.5.0-preview.11 pre-release</a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.13/Aether-Desktop-v0.5.0-preview.13-Windows-x64.zip"><strong>Download for Windows ↓</strong></a>　·
+  <a href="https://github.com/chuyi-qqq/Aether-Desktop/releases/tag/v0.5.0-preview.13">v0.5.0-preview.13 pre-release</a>　·
   <a href="#quick-start">Quick start</a>　·
   <a href="#upgrading-from-an-earlier-version">Upgrading</a>　·
   <a href="https://github.com/chuyi-qqq/Aether-Desktop/issues">Report an issue</a>
 </p>
 
-**v0.5.0-preview.11**　Open a panel from Start, turn a copied link into a to-do and rename a task without interrupting a focus session.
+**The island starts off.** Enable it in Desktop → Layout (桌面美化 → 布局), close Settings and click the island at the top of the primary display for playback controls, calendar, focus, to-dos and the stash. Win + I and the Windows Settings buttons open the built-in Windows app.
+
+![Expanded media island with example album art](docs/images/orbit-0513.png)
 
 ![Pine Dock with CPU, memory and GPU readings, pinned apps and three tools](docs/images/dock-0510-en.png)
 
@@ -27,9 +29,15 @@
 
 Pick Calendar, To do, Focus or Command. The Focus card opens the timer and waits for you to start it. Compact layouts and Classic keep a `>` button next to the search box.
 
-<img src="docs/images/start-0511-en.png" width="49%" alt="Four shortcuts under the Start search box"> <img src="docs/images/commands-0511-en.png" width="47%" alt="Nine panel commands with the Calendar row selected">
+<img src="docs/images/start-0511-en.png" width="49%" alt="Four shortcuts under the Start search box"> <img src="docs/images/commands-0513-en.png" width="47%" alt="All 14 panel commands with Calendar selected">
 
-Type `>calendar` or `>todo` and press Enter. To see all nine panels, type `>`, then use the arrow keys to choose one. Esc takes you back. Commands stay local and do not search files, query the web or run shell commands.
+Type `>calendar` or `>todo` and press Enter. To see all 14 panels, type `>`, then use the arrow keys to choose one. Esc takes you back. Commands stay local and do not search files, query the web or run shell commands.
+
+## Sound and devices
+
+Click the Dock speaker to choose an output, change the master volume or mute an individual app. Select Active to find apps with active audio sessions. Open Wi-Fi or Bluetooth in Quick Settings for signal quality or battery levels where available.
+
+<img src="docs/images/sound-0513-en.png" width="46%" alt="Playback devices and per-app volume"> <img src="docs/images/bluetooth-0513-en.png" width="46%" alt="Connected headphones with a low battery">
 
 ## Lighthouse weather
 
@@ -55,7 +63,7 @@ Pin your favorite apps, switch windows, and keep playback controls and performan
 
 <img src="docs/images/calendar-059-en.png" width="43%" alt="Pine calendar and agenda in light mode"> <img src="docs/images/quick-0510-en.png" width="44%" alt="Dark Quick Settings with device controls and volume and brightness sliders">
 
-*Start, clipboard and to-do images show preview.11. Other images show earlier versions. All use demo data. Some controls are in Chinese.*
+*The island, command list, device panels and layout editor show preview.13. Some screenshots show earlier versions. All use demo data. Some controls are in Chinese.*
 
 | Panel | What you can do |
 | --- | --- |
@@ -99,18 +107,18 @@ Click the input indicator and choose an input method or keyboard enabled in Wind
 
 ## Choose a layout
 
-![Dawn layout with menus and status controls along the top and a compact Dock below](docs/images/dawn.png)
+![Status controls at the top of the screen and a compact Dock below](docs/images/dawn.png)
 
-**Minimal** keeps the controls in one row. **Dawn** moves menus and status controls to the top, leaving music and apps below. **Focus** uses smaller icons and calmer motion, and hides the Dock when a window covers it.
+Enable the top status bar (顶部状态栏) in Desktop → Layout to move system controls to the top of the screen. Turn it off to return to one row. Your component order is preserved.
 
-Open **Desktop → Layout** (桌面美化 → 布局) to choose a preset, alignment and size. Drag an empty area of a section, or hold <kbd>Alt</kbd> and drag an icon to move its whole section. In Settings, press <kbd>Ctrl</kbd> + <kbd>F</kbd> to search by name or shortcut, then <kbd>Enter</kbd> to jump to the first match.
+Open **Desktop → Layout** (桌面美化 → 布局) to configure the island, alignment and size. Drag an empty area of a section, or hold <kbd>Alt</kbd> and drag an icon to move its whole section. In Settings, press <kbd>Ctrl</kbd> + <kbd>F</kbd> to search by name or shortcut, then <kbd>Enter</kbd> to jump to the first match.
 
-![The layout editor in light mode with three presets, alignment controls, an icon size slider and settings search](docs/images/layout.png)
+![The layout editor in light mode with the island toggle, alignment controls, an icon size slider and settings search](docs/images/layout.png)
 
 ## Quick start
 
-1. Download the [Windows x64 ZIP](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.11/Aether-Desktop-v0.5.0-preview.11-Windows-x64.zip) and extract it to a writable folder. If you already use Aether, read the [upgrade instructions](#upgrading-from-an-earlier-version) first.
-2. Quit any other copy of Aether. Open PowerShell in the `v0.5.0-preview.11\体验版` folder and try it alongside the Windows taskbar. This mode leaves system shortcuts alone.
+1. Download the [Windows x64 ZIP](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.13/Aether-Desktop-v0.5.0-preview.13-Windows-x64.zip) and extract it to a writable folder. If you already use Aether, read the [upgrade instructions](#upgrading-from-an-earlier-version) first.
+2. Quit any other copy of Aether. Open PowerShell in the `v0.5.0-preview.13\体验版` folder and try it alongside the Windows taskbar. This mode leaves system shortcuts alone.
 
    ```powershell
    .\Aether.exe --try
@@ -121,13 +129,13 @@ Open **Desktop → Layout** (桌面美化 → 布局) to choose a preset, alignm
 ### Upgrading from an earlier version
 
 > [!IMPORTANT]
-> **Before moving or deleting an older copy**, release any folder, drive or This PC associations it owns. Turn them off in that version's settings, or run `.\Aether.exe --restore-folders` from its original directory. Quit the old copy, back up `AetherData`, and place a copy of that folder next to the new executable. Version 0.5.0-preview.11 leaves associations owned by other paths untouched.
+> **Before moving or deleting an older copy**, release any folder, drive or This PC associations it owns. Turn them off in that version's settings, or run `.\Aether.exe --restore-folders` from its original directory. Quit the old copy, back up `AetherData`, and place a copy of that folder next to the new executable. Version 0.5.0-preview.13 leaves associations owned by other paths untouched.
 
 An enabled startup entry follows a normal upgrade when the old and new version folders share a parent and each contains `体验版\Aether.exe`. Keep this directory structure when extracting. For a flat installation, turn off startup in the old copy first, then enable it in the new one. Aether respects Windows startup restrictions.
 
 ### File and task managers
 
-- **[Arke](https://github.com/Koimsurai/Arke)** — Aether 0.5.0-preview.11 offers a launch preference and a read-only status check. Windows or Arke handles folders and <kbd>Win</kbd> + <kbd>E</kbd>. Turning off “Prefer Arke” in Aether leaves Arke's own system registrations in place.
+- **[Arke](https://github.com/Koimsurai/Arke)** — Aether 0.5.0-preview.13 offers a launch preference and a read-only status check. Windows or Arke handles folders and <kbd>Win</kbd> + <kbd>E</kbd>. Turning off “Prefer Arke” in Aether leaves Arke's own system registrations in place.
 - **[Argus](https://github.com/Ray-lea/Argus)** — Open the task manager or its Performance page from the Dock. Handling <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Esc</kbd> is a separate option.
 
 Both tools are optional and update independently. If Aether cannot find an installed copy or start its process, it asks Windows to open the corresponding tool. Windows may still route that request to another registered app.

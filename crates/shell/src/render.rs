@@ -289,6 +289,41 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Windows(id.into())
         }
         "carried" => What::Carried(61),
+        "orbit" | "orbit-open" | "orbit-idle" | "orbit-volume" | "orbit-timer" | "orbit-tools" | "orbit-paused" => {
+            st.cfg.home.media = true;
+            st.timer = None;
+            if name == "orbit-idle" {
+                st.track = None;
+            }
+            if name == "orbit-volume" {
+                st.volume_until = Some(Instant::now() + Duration::from_secs(20));
+            }
+            if name == "orbit-timer" {
+                st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1176), paused: None, focus: true, todo_id: None });
+            }
+            if name == "orbit-paused" {
+                st.track.as_mut()?.playing = false;
+            }
+            st.orbit_tools = name == "orbit-tools";
+            What::Orbit(matches!(name, "orbit-open" | "orbit-tools" | "orbit-paused"))
+        }
+        "media-icon" => {
+            st.cfg.home.media = true;
+            st.cfg.home.lyrics = false;
+            st.code = None;
+            st.toast = None;
+            st.shot = None;
+            st.timer = None;
+            st.cover = None;
+            let t = st.track.as_mut()?;
+            t.cover = None;
+            t.title = "抖音旗下优质视频平台 · 一段很长的中文测试标题".into();
+            t.artist.clear();
+            if let Some(p) = crate::icons::load("MSEdge", None) {
+                st.icons.borrow_mut().insert(t.app.clone(), Some(Bitmap::new(p.w, p.h, p.bgra)));
+            }
+            What::Island(Island::Pill)
+        }
         "quick" => What::Quick(Quick::Main),
         "tray-quick" | "tray-pins" | "tray-bar" => {
             for (id, label) in [
@@ -338,6 +373,28 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Quick(Quick::Main)
         }
         "sound" => What::Quick(Quick::Sound),
+        "sound-muted" => {
+            st.sound.muted = true;
+            st.sound.device = st.sound.devices[1].id.clone();
+            What::Quick(Quick::Sound)
+        }
+        "sound-empty" => {
+            st.sound = Default::default();
+            What::Quick(Quick::Sound)
+        }
+        "sound-active" => {
+            st.active_audio = true;
+            st.sound.sessions[1].playing = false;
+            What::Quick(Quick::Sound)
+        }
+        "wifi-blocked" => {
+            st.net.blocked = true;
+            What::Quick(Quick::Wifi)
+        }
+        "bluetooth-low" => {
+            st.net.devices[0].battery = Some(9);
+            What::Quick(Quick::Bluetooth)
+        }
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,
         "weather-clear" | "weather-moon" | "weather-fog" | "weather-snow" | "weather-storm" | "weather-rain" | "weather-cloudy" | "weather-empty" => {
@@ -740,8 +797,20 @@ pub(crate) fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> Sta
     let mut cover = vec![];
     for y in 0..96u32 {
         for x in 0..96u32 {
-            let d = ((x as f32 - 60.0).hypot(y as f32 - 38.0) / 26.0).min(1.0);
-            cover.extend_from_slice(&[(150.0 - 70.0 * d) as u8, (120.0 + 60.0 * (1.0 - d)) as u8, (240.0 - 60.0 * d - y as f32 * 0.6) as u8, 255]);
+            // Synthetic album art: evening light over three mountain ridges.
+            let (u, v) = (x as f32 / 95., y as f32 / 95.);
+            let mut color = rgb(0x19175b).mix(rgb(0xe66199), (v * 1.95).min(1.)).mix(rgb(0xffbe80), ((v - 0.32) * 3.).clamp(0., 1.));
+            let halo = (u - 0.65).hypot(v - 0.43);
+            color = color.mix(rgb(0xfff7c2), if halo < 0.125 { 1. } else { (0.32 - halo).max(0.) * 1.35 });
+            if v < 0.3 && (x * 761 + y * 101) % 137 == 9 {
+                color = rgb(0xffe8cb);
+            }
+            for (height, phase, ink) in [(0.57, 3., 0x73559c), (0.68, 0.5, 0x423274), (0.82, -2., 0x14173b)] {
+                if v > height + (u * 6. + phase).sin() * 0.1 + (u * 16. + phase).cos() * 0.038 + (u * 59.).sin() * 0.012 {
+                    color = rgb(ink);
+                }
+            }
+            cover.extend_from_slice(&[(color.b * 255.) as u8, (color.g * 255.) as u8, (color.r * 255.) as u8, 255]);
         }
     }
     let cover = Arc::new(Pixels { w: 96, h: 96, bgra: cover });
@@ -935,6 +1004,11 @@ mod control_tests {
                 "home",
                 "wifi",
                 "sound",
+                "sound-muted",
+                "sound-empty",
+                "sound-active",
+                "wifi-blocked",
+                "bluetooth-low",
                 "bluetooth",
                 "quick",
                 "mixer",
@@ -1000,6 +1074,21 @@ mod control_tests {
                             assert!(spots.iter().any(|s| matches!(s.act, Act::Field(Field::RenameTodo))));
                             assert!(spots.iter().any(|s| matches!(s.act, Act::Submit(Field::RenameTodo))));
                         }
+                        "sound" | "sound-muted" | "sound-empty" | "sound-active" => {
+                            assert_eq!(ui.out.body.is_none(), name == "sound-empty");
+                            let master = spots.iter().find(|s| matches!(s.act, Act::Slide(Slide::Volume)));
+                            assert_eq!(master.is_some(), name != "sound-empty");
+                            if let Some(s) = master {
+                                assert_eq!(s.value, 0.62);
+                                assert!(s.r.h > 26.);
+                                assert!(spots.iter().any(|s| matches!(s.act, Act::Mute) && s.role == Role::Toggle(name == "sound-muted")));
+                            }
+                            for s in spots {
+                                assert_eq!(spots.iter().filter(|other| other.r.contains(s.r.cx(), s.r.cy())).count(), 1);
+                            }
+                        }
+                        "wifi-blocked" => assert!(ui.out.body.is_none()),
+                        "quick" | "mixer" => assert!(!spots.iter().any(|s| matches!(s.act, Act::Wifi(_) | Act::Bluetooth(_)))),
                         "search" => assert!(ui.out.body.is_some()),
                         "weather" | "weather-empty" => {
                             assert!(r.h <= h - 24.);
@@ -1071,6 +1160,29 @@ mod control_tests {
                             for spot in &body.out.spots {
                                 check(spot.r, a.w, total);
                             }
+                            if name.starts_with("sound") || name == "wifi" || name.starts_with("bluetooth") {
+                                let hits = &body.out.spots;
+                                for s in hits {
+                                    assert_eq!(hits.iter().filter(|other| other.r.contains(s.r.cx(), s.r.cy())).count(), 1);
+                                }
+                                if name == "wifi" {
+                                    let disconnect = hits.iter().find(|s| matches!(&s.act,Act::Disconnect(ssid) if ssid=="Lighthouse")).unwrap();
+                                    assert!(disconnect.r.x > a.w / 2. && disconnect.r.w < 0.5 * a.w);
+                                    assert_eq!(hits.iter().filter(|s| matches!(s.act, Act::Connect(..))).count(), 2);
+                                }
+                                if name.starts_with("sound") {
+                                    let count = match name {
+                                        "sound-empty" => 0,
+                                        "sound-active" => 2,
+                                        _ => 3,
+                                    };
+                                    assert_eq!(hits.iter().filter(|s| matches!(s.act, Act::Slide(Slide::App(_))) && s.r.h > 26.).count(), count);
+                                    assert_eq!(hits.iter().filter(|s| matches!(s.act, Act::MuteApp(..))).count(), count);
+                                    if count == 3 {
+                                        assert!(hits.iter().any(|s| matches!(&s.act,Act::Slide(Slide::App(app)) if app.ends_with("notepad.exe")) && s.value == 0.4));
+                                    }
+                                }
+                            }
                             if name == "settings-look" {
                                 let cards: Vec<_> = body.out.spots.iter().filter(|s| s.detail == smooth_core::i18n::tr("Glass style") && matches!(s.role, Role::Radio(_))).collect();
                                 assert_eq!(cards.len(), smooth_core::config::Finish::ALL.len());
@@ -1134,6 +1246,10 @@ mod control_tests {
             for (q, page) in [
                 ("媒体中心", Some(Page::Home)),
                 ("松岚", Some(Page::Look)),
+                ("灵动岛", Some(Page::Desktop)),
+                ("接管系统设置入口", None),
+                ("系统设置", None),
+                ("布局预设", None),
                 ("网易云", Some(Page::Home)),
                 ("同步歌词", Some(Page::Home)),
                 ("lrc", Some(Page::Home)),
@@ -1189,6 +1305,7 @@ mod control_tests {
             st.events.clear();
             let t = st.track.as_mut().unwrap();
             t.position = 1.;
+            t.title = "正在播放的媒体标题".repeat(8);
             t.playing = true;
             t.at = Instant::now();
             let w = What::Island(Island::Pill);
@@ -1207,6 +1324,11 @@ mod control_tests {
                     let play = ui.out.spots.iter().find(|s| matches!(s.act, Act::Media(os::media::Cmd::Toggle))).unwrap();
                     assert!(matches!(hit(play.r.cx()), Act::Media(os::media::Cmd::Toggle)));
                     assert_eq!(ui.out.wave.is_some(), playing && !quiet);
+                    if playing && !quiet {
+                        let text = ui.out.marquee.as_ref().unwrap().0;
+                        assert!(text.x - smooth_compose::parts::MARQUEE_FEATHER >= 10. + 30. + 8.);
+                        assert!(text.right() <= play.r.x);
+                    }
                     if quiet {
                         assert!(ui.out.marquee.is_none() && ui.out.sweep.is_none());
                     }
@@ -1259,6 +1381,7 @@ mod control_tests {
                 st.wallpapers = vec![r"D:\Demo\Lake.jpg".into(), r"D:\Demo\River.jpg".into()];
                 let mut cases = Island::ALL.iter().copied().map(What::Island).collect::<Vec<_>>();
                 cases.extend(Page::ALL.map(What::Settings));
+                cases.extend([What::Orbit(false), What::Orbit(true)]);
                 cases.extend([Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Network].map(What::Widget));
                 cases.push(What::CodexDone);
                 let states = [

@@ -135,6 +135,16 @@ impl App {
                     self.hover = None;
                 }
             }
+            Act::OrbitTools(on) => {
+                self.st.orbit_tools = on;
+                self.dirty |= topic::VIEW;
+            }
+            Act::Orbit(open) => {
+                self.st.orbit_tools = self.st.timer.is_some();
+                self.cancel(crate::app::Tick::Orbit);
+                self.st.orbit_open = open && self.st.cfg.general.orbit;
+                self.dirty |= crate::views::topic::VIEW;
+            }
             Act::ViewCodex => {
                 self.st.completion = None;
                 self.dirty |= topic::PILL;
@@ -542,25 +552,40 @@ impl App {
                 }
             }
             Act::Connect(ssid, ask) => {
-                if ask {
+                if !self.st.net.networks.iter().any(|w| !w.connected && w.ssid == ssid && ask == w.needs_password()) {
+                    return;
+                }
+                if ask && self.st.wifi_ask.as_deref() == Some(&ssid) {
+                    self.set_field(Some(Field::WifiPassword));
+                } else if ask {
                     self.st.drafts.insert(Field::WifiPassword, TextBox::default());
                     self.st.wifi_ask = Some(ssid);
                     self.set_field(Some(Field::WifiPassword));
                     self.dirty |= topic::VIEW;
                 } else {
-                    self.st.wifi_ask = None;
+                    self.set_field(None);
+                    self.forget_password();
+                    self.dirty |= topic::VIEW;
                     let _ = self.to.net.send(net::Cmd::Connect(ssid, None));
                 }
             }
-            Act::Disconnect => {
-                let _ = self.to.net.send(net::Cmd::Disconnect);
+            Act::Disconnect(ssid) => {
+                if self.st.net.networks.iter().any(|w| w.connected && w.ssid == ssid) {
+                    let _ = self.to.net.send(net::Cmd::Disconnect(ssid));
+                }
             }
             Act::Output(id) => {
-                let _ = self.to.audio.send(audio::Cmd::Device(id));
+                if id != self.st.sound.device && self.st.sound.devices.iter().any(|d| d.id == id) {
+                    let _ = self.to.audio.send(audio::Cmd::Device(id));
+                }
             }
             Act::Mixer => {
                 self.st.mixer ^= true;
                 let _ = self.to.audio.send(audio::Cmd::Watch(self.st.mixer));
+                self.dirty |= topic::SOUND;
+            }
+            Act::ActiveAudio => {
+                self.st.active_audio ^= true;
                 self.dirty |= topic::SOUND;
             }
             Act::Mute => {
@@ -848,7 +873,7 @@ impl App {
                 }
             }
             Field::WifiPassword => {
-                if let Some(ssid) = self.st.wifi_ask.take() {
+                if let Some(ssid) = self.st.wifi_ask.take().filter(|id| self.st.net.asking_for(id)) {
                     let _ = self.to.net.send(net::Cmd::Connect(ssid, Some(self.st.draft(f).to_string())));
                 }
                 clear(self);

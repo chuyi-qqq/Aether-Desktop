@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! Volume, outputs, per-app volume, and the live levels behind the music animation.
 #![allow(non_snake_case)] // for `IPolicyConfig`, whose names are not ours
 use crate::util::{process_path, take};
@@ -135,8 +135,8 @@ fn devices(e: &IMMDeviceEnumerator) -> Result<Vec<Device>> {
         let c = e.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
         let mut out = vec![];
         for i in 0..c.GetCount()? {
-            let d = c.Item(i)?;
-            let p = d.OpenPropertyStore(STGM_READ)?;
+            let Ok(d) = c.Item(i) else { continue };
+            let Ok(p) = d.OpenPropertyStore(STGM_READ) else { continue };
             let key = PROPERTYKEY { fmtid: DEVPKEY_Device_FriendlyName.fmtid, pid: DEVPKEY_Device_FriendlyName.pid };
             let form = p.GetValue(&PKEY_AudioEndpoint_FormFactor).ok().and_then(|v| u32::try_from(&v).ok()).unwrap_or(1);
             let key_id = windows::Win32::Devices::Properties::DEVPKEY_Device_ContainerId;
@@ -145,7 +145,9 @@ fn devices(e: &IMMDeviceEnumerator) -> Result<Vec<Device>> {
                 .ok()
                 .and_then(|v| windows::Win32::System::Com::StructuredStorage::PropVariantToGUID(&v).ok())
                 .filter(|id| *id != GUID::zeroed());
-            out.push(Device { container, id: take(d.GetId()?), name: p.GetValue(&key)?.to_string(), headphones: matches!(form as i32, 3 | 5) });
+            let Ok(name) = p.GetValue(&key) else { continue };
+            let Ok(id) = d.GetId() else { continue };
+            out.push(Device { container, id: take(id), name: name.to_string(), headphones: matches!(form as i32, 3 | 5) });
         }
         Ok(out)
     }
@@ -158,16 +160,17 @@ fn controls(d: &IMMDevice) -> Result<Vec<Control>> {
         let l = m.GetSessionEnumerator()?;
         let mut out = vec![];
         for i in 0..l.GetCount()? {
-            let c: IAudioSessionControl2 = l.GetSession(i)?.cast()?;
-            if c.GetState()? == AudioSessionStateExpired {
+            let Ok(c) = l.GetSession(i).and_then(|s| s.cast::<IAudioSessionControl2>()) else { continue };
+            if !c.GetState().is_ok_and(|state| state != AudioSessionStateExpired) {
                 continue;
             }
             let exe = if c.IsSystemSoundsSession().0 == 0 { String::new() } else { c.GetProcessId().ok().and_then(process_path).unwrap_or_default() };
             if exe.is_empty() && c.IsSystemSoundsSession().0 != 0 {
                 continue;
             }
-            let v = c.cast()?;
-            out.push((c, v, exe));
+            if let Ok(v) = c.cast() {
+                out.push((c, v, exe));
+            }
         }
         Ok(out)
     }
@@ -195,15 +198,32 @@ pub(crate) fn netease_output() -> Option<String> {
     }
     None
 }
+// A browser can leave an inactive stream behind when it starts a new one.
+fn group(out: &mut Vec<Session>, s: Session) {
+    match out.iter_mut().find(|o| o.exe == s.exe) {
+        Some(o) if (s.playing, !s.muted) > (o.playing, !o.muted) => *o = s,
+        Some(_) => {}
+        None => out.push(s),
+    }
+}
+
+#[test]
+fn active_session_wins_regardless_of_enumeration_order() {
+    let active = Session { exe: "player".into(), playing: true, volume: 0.37, muted: true };
+    let old = Session { playing: false, volume: 1., muted: false, ..active.clone() };
+    for (x, y) in [(old.clone(), active.clone()), (active.clone(), old)] {
+        let mut out = vec![x];
+        group(&mut out, y);
+        assert_eq!(out, std::slice::from_ref(&active));
+    }
+}
+
 fn sessions(d: &IMMDevice) -> Vec<Session> {
     let mut out: Vec<Session> = vec![];
     for (c, v, exe) in controls(d).unwrap_or_default() {
         unsafe {
             let s = Session { exe, volume: v.GetMasterVolume().unwrap_or(1.0), muted: v.GetMute().is_ok_and(|m| m.as_bool()), playing: c.GetState().is_ok_and(|s| s == AudioSessionStateActive) };
-            match out.iter_mut().find(|o| o.exe == s.exe) {
-                Some(o) => o.playing |= s.playing,
-                None => out.push(s),
-            }
+            group(&mut out, s);
         }
     }
     out.sort_by_key(|s| (s.exe.is_empty(), !s.playing, s.exe.to_lowercase()));
@@ -287,14 +307,16 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
             if let Some((d, v, _)) = &open {
                 match &next {
                     Cmd::Volume(x) => {
-                        let _ = v.SetMasterVolumeLevelScalar(x.clamp(0.0, 1.0), std::ptr::null());
-                        let _ = v.SetMute(*x <= 0.001, std::ptr::null());
+                        if v.SetMasterVolumeLevelScalar(x.clamp(0.0, 1.0), std::ptr::null()).is_ok() {
+                            let _ = v.SetMute(*x <= 0.001, std::ptr::null());
+                        }
                     }
                     Cmd::Step(n) => {
                         let now = v.GetMasterVolumeLevelScalar().unwrap_or(0.0);
                         let x = ((now * 100.0).round() + *n as f32) / 100.0;
-                        let _ = v.SetMasterVolumeLevelScalar(x.clamp(0.0, 1.0), std::ptr::null());
-                        let _ = v.SetMute(x <= 0.001, std::ptr::null());
+                        if v.SetMasterVolumeLevelScalar(x.clamp(0.0, 1.0), std::ptr::null()).is_ok() {
+                            let _ = v.SetMute(x <= 0.001, std::ptr::null());
+                        }
                     }
                     Cmd::ToggleMute => {
                         let m = v.GetMute().is_ok_and(|m| m.as_bool());
@@ -302,8 +324,9 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                     }
                     Cmd::Session(exe, x) => {
                         for (_, s, _) in controls(d).unwrap_or_default().iter().filter(|c| c.2 == *exe) {
-                            let _ = s.SetMasterVolume(x.clamp(0.0, 1.0), std::ptr::null());
-                            let _ = s.SetMute(false, std::ptr::null());
+                            if s.SetMasterVolume(x.clamp(0.0, 1.0), std::ptr::null()).is_ok() && *x > 0. {
+                                let _ = s.SetMute(false, std::ptr::null());
+                            }
                         }
                     }
                     Cmd::SessionMute(exe, m) => {

@@ -38,8 +38,8 @@ pub fn draw(ui: &mut Ui, p: Page) {
         let on = pages.contains(&p);
         if on {
             active = (name, gl, pages);
-            ui.p.fill(r, 13., c.accent.alpha(0.12));
-            ui.p.fill(rect(r.x + 4.0, r.cy() - 9.0, 3.0, 18.0), 1.5, c.accent);
+            ui.p.fill_gradient(r, 12., &[(0., c.accent.alpha(0.19)), (1., c.accent.alpha(0.06))], true);
+            ui.marker(0, rect(r.x + 4., r.cy() - 8., 3., 16.));
         }
         ui.spot(r, name, 13.0, Act::Open(What::Settings(pages[0]))).role = Role::Radio(on);
         let mut q = r.inset(14.0, 0.0);
@@ -52,7 +52,12 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let mut head = a.cut_top(42.0);
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
     let query = ui.st.draft(Field::SettingsSearch).trim();
-    let mut search = head.cut_right((head.w * 0.58).clamp(160., 310.)).inset(5., 4.);
+    let mut search = head.cut_right((head.w * 0.32).clamp(132., 202.)).inset(5., 4.);
+    if head.w >= 234. {
+        ui.button(head.cut_right(132.).inset(3., 4.), Some(g::WINDOW), "Windows 设置", Kind::Normal, Act::Url("ms-settings:".into())).tip = Some("打开系统自带设置".into());
+    } else {
+        ui.icon_button(head.cut_right(34.), g::WINDOW, "Windows 设置", Act::Url("ms-settings:".into())).tip = Some("打开系统自带设置".into());
+    }
     if !query.is_empty() {
         ui.icon_button(search.cut_right(32.), g::CLOSE, "清空搜索", Act::ClearSettingsSearch);
     }
@@ -86,7 +91,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
         let selected = p == item;
         ui.center(label, r, 13.5, if selected { 650 } else { 450 }, if selected { c.text } else { c.dim });
         if selected {
-            ui.p.fill(rect(r.cx() - w / 2.0, r.bottom() - 2.5, w, 2.5), 1.25, c.accent);
+            ui.marker(1, rect(r.cx() - w / 2., r.bottom() - 3., w, 3.));
         }
         ui.spot(r.inset(1.0, 2.0), label, 10.0, Act::Open(What::Settings(item))).role = Role::Radio(selected);
     }
@@ -200,10 +205,10 @@ impl Index {
             "游戏免打扰" => crate::aether::aliases(Page::Games),
             "输入法指示器" => crate::aether::aliases(Page::Bar),
             "Dock 歌词" => crate::aether::aliases(Page::Home),
+            "灵动岛" => "顶部 灵动岛 dynamic island notch",
             "媒体中心" => "网易云 音乐 播放器 music media",
             "Antigravity" => "反重力",
             "显示工具区" => "文件管理 任务管理 AI 额度 图标 固定",
-            "布局预设" => "极简 晨光 双栏 专注 恢复预设",
             "底栏尺寸" => "dock 大小 图标 缩放",
             "优先使用 Arke" => "资源管理器 文件夹 文件管理 Win+E 系统入口",
             "优先使用 Argus" => "任务管理器 taskmgr 进程",
@@ -273,9 +278,6 @@ impl List<'_, '_, '_> {
     fn section(&mut self, s: &str) {
         if let Some(index) = &mut self.index {
             index.section = s.to_owned();
-            if s == "布局预设" {
-                index.push(s, "", self.a.y);
-            }
         }
         self.a.cut_top(8.0);
         let r = self.a.cut_top(28.0);
@@ -407,36 +409,43 @@ pub fn island_name(i: Island) -> &'static str {
     }
 }
 
-fn thumbnail(ui: &mut Ui, r: Rect, i: usize) {
+fn island(l: &mut List) {
+    use crate::views::{finish::Tone, orbit};
     use smooth_core::color::{rgb, Color};
-    let (top, base) = [(0x5486e6, 0x151d4e), (0xfbc89d, 0x917cc7), (0x246866, 0x13243a)][i];
-    ui.p.fill_gradient(r, 10.0, &[(0.0, rgb(top)), (1.0, rgb(base))], true);
-    let w = r.w;
-    let sky = Color::WHITE.alpha(0.36);
-    if i == 1 {
-        ui.p.fill(rect(r.x + 6.0, r.y + 6.0, w - 12.0, 8.0), 4.0, sky);
-    }
-    let a = rect(r.x + w * 0.13, r.y + 22.0, w * 0.48, 44.0);
-    ui.p.fill(a, 6.0, Color::WHITE.alpha(0.22));
-    let b = a.offset(w * 0.24, 6.0);
-    ui.p.fill(b, 6.0, Color::BLACK.alpha(0.41));
-    for j in 0..3 {
-        ui.p.circle(b.x + 7.0 + 5.0 * j as f32, b.y + 7.0, 1.45, sky);
-        ui.p.fill(rect(b.x + 7.0, b.y + 17.0 + 7.0 * j as f32, b.w * (0.65 - j as f32 * 0.10), 2.0), 1.0, sky);
-    }
-    let width = if i == 2 { 44.0 } else { w * 0.45 };
-    let dock = rect(r.cx() - width / 2.0, r.bottom() - 18.0, width, 12.0);
-    ui.p.fill(dock, 5.0, Color::WHITE.alpha(0.4));
-    if i == 0 && w > 112.0 {
-        for x in [dock.x - w * 0.19, dock.right() + 3.0] {
-            ui.p.fill(rect(x, dock.y, w * 0.19 - 3.0, 12.0), 5.0, sky);
+    let on = l.ui.st.cfg.general.orbit;
+    let area = l.a.cut_top(116.).inset(0., 4.);
+    if let Some(index) = &mut l.index {
+        index.push("灵动岛", "独立于底栏的顶部状态与快捷操作", area.y);
+        if let Some(last) = index.candidates.last_mut() {
+            last.hit.on = Some(on);
         }
     }
-    let n = if i == 2 { 3 } else { 5 };
-    for j in 0..n {
-        let x = dock.cx() + (j - n / 2) as f32 * (width / n as f32).min(11.0);
-        ui.p.fill(rect(x - 3.5, dock.cy() - 3.5, 7.0, 7.0), 2.2, rgb([0x739cff, 0xffbf56, 0x79dddc, 0xff828c, 0xf6f7ff][j as usize]));
+    if l.dry {
+        return;
     }
+    let ui = &mut l.ui;
+    let accent = ui.ink(Tone::Iris).mix(rgb(0x8386ff), 0.45);
+    let mint = ui.ink(Tone::Mint).mix(rgb(0x22d9cb), 0.45);
+    ui.p.fill_gradient(area, 16., &[(0., rgb(0x111428)), (0.66, rgb(0x222850)), (1., rgb(0x0c3441))], true);
+    let mid = area.x + area.w * 0.62;
+    for i in 0..34 {
+        let t = i as f32 / 33.;
+        let x = mid + area.w * (t - 0.5) * 0.46;
+        let h = 6. + (t * std::f32::consts::PI).sin() * (20. + 56. * (t * 9.).sin().abs());
+        let y = area.cy() + (t * 10.).cos() * 7.;
+        ui.p.fill(rect(x, y - h * 0.5, 3.5, h), 1.75, accent.mix(mint, t).alpha(t * 0.55 + 0.08));
+    }
+    let mut r = area.inset(21., 16.);
+    let toggle = r.cut_right(48.);
+    if r.w >= 404. {
+        orbit::preview(ui, r.cut_right(178.).center(152., 36.));
+    }
+    ui.text("灵动岛", r.cut_top(34.), 21., 650, Color::WHITE);
+    ui.text(if on { "关闭设置后，点击顶部展开，移开收起" } else { "在主屏顶部查看音乐、专注和音量" }, r.cut_top(26.), 13., 450, rgb(0xe5f2ff));
+    let rail = toggle.center(44., 25.);
+    ui.p.fill(rail, 12.5, if on { mint } else { rgb(0x59687e) });
+    ui.p.circle(if on { rail.right() - 12.5 } else { rail.x + 12.5 }, rail.cy(), 9., Color::WHITE);
+    ui.spot(area, "灵动岛", 16., Act::Set(Rc::new(|c| c.general.orbit ^= true))).role = Role::Toggle(on);
 }
 
 fn shortcuts(l: &mut List) {
@@ -477,41 +486,15 @@ fn shortcuts(l: &mut List) {
 
 fn desktop(l: &mut List) {
     let cfg = &l.ui.st.cfg;
-    let current = cfg.bar.desktop;
+    island(l);
     shortcuts(l);
-    l.section("布局预设");
-    let area = l.a.cut_top(146.0);
-    if !l.dry {
-        let ui = &mut l.ui;
-        let c = ui.c;
-        let width = (area.w - 24.0) / 3.0;
-        for (i, (mode, name)) in [(Desktop::Minimal, "极简底栏"), (Desktop::Dawn, "晨光双栏"), (Desktop::Focus, "专注工作")].into_iter().enumerate() {
-            let mut r = rect(area.x + i as f32 * (width + 12.0), area.y + 2.0, width, 136.0);
-            let on = mode == current;
-            ui.p.fill(r, 15.0, c.card);
-            ui.p.stroke(r, 15.0, if on { 2.0 } else { 1.0 }, if on { c.accent } else { c.line });
-            ui.spot(
-                r,
-                name,
-                15.0,
-                Act::Set(Rc::new(move |cfg| {
-                    if cfg.bar.desktop != mode {
-                        cfg.preset(mode);
-                    }
-                })),
-            )
-            .role = Role::Radio(on);
-            let title = r.cut_bottom(33.0);
-            thumbnail(ui, r.inset(6.0, 5.0), i);
-            if on {
-                let badge = rect(r.right() - 34., r.y + 11., 22., 22.);
-                ui.p.circle(badge.cx(), badge.cy(), 11., smooth_core::color::Color::BLACK.alpha(0.62));
-                ui.p.icon(g::CHECK, badge, 12., smooth_core::color::Color::WHITE);
-            }
-            ui.center(name, title, 13.5, 600, if on { c.accent } else { c.text });
-        }
-    }
     l.section("位置与比例");
+    l.toggle("顶部状态栏", "把状态区移到顶部，保留底栏图标和顺序", cfg.bar.dual(), |c| {
+        c.bar.desktop = if c.bar.dual() { Desktop::Minimal } else { Desktop::Dawn };
+        if c.bar.dual() {
+            c.bar.edge = Edge::Bottom;
+        }
+    });
     l.pick("整体对齐", "", picks!(cfg.bar.align,bar.align;"靠左"=>DockAlign::Left,"居中"=>DockAlign::Center,"靠右"=>DockAlign::Right));
     if let Some(q) = l.row("底栏尺寸", "", 250.0) {
         let size = cfg.bar.icon_size;
@@ -526,8 +509,8 @@ fn desktop(l: &mut List) {
     let mut actions = l.a.cut_top(62.0).inset(0.0, 13.0);
     if !l.dry {
         l.ui.button(actions.cut_right(86.0), None, "完成", Kind::Primary, Act::Close);
-        l.ui.button(actions.cut_left(132.), None, "恢复预设布局…", Kind::Quiet, Act::Open(What::Menu(Menu::Confirm(Confirm::RestoreLayout)))).detail =
-            "恢复当前预设、底栏顺序与设置窗口位置，保留固定项".into();
+        l.ui.button(actions.cut_left(132.), None, "还原布局…", Kind::Quiet, Act::Open(What::Menu(Menu::Confirm(Confirm::RestoreLayout)))).detail =
+            "还原底栏布局、顺序与设置窗口位置，保留固定项".into();
     }
 }
 
@@ -844,6 +827,9 @@ fn rows(l: &mut List, p: Page) {
                 ("fursonek / Smooth  ·  0.6.0", "沿用并修改了桌面、合成、交互、系统采样和配置代码", "fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f"),
                 ("Koimsurai / Arke", "独立文件管理器，使用原应用的偏好与更新", "Koimsurai/Arke"),
                 ("Ray-lea / Argus", "独立任务管理器，支持性能视图入口", "Ray-lea/Argus"),
+                ("TheBoredTeam / Boring Notch", "灵动岛开合、封面与频谱的动效参考", "TheBoredTeam/boring.notch"),
+                ("N3uralCreativity / WinNotch", "Windows 灵动岛交互参考", "N3uralCreativity/WinNotch"),
+                ("Sala-Lander / DynamicWinNotch", "媒体状态和音量提示参考", "Sala-Lander/DynamicWinNotch"),
                 ("liburce0412-alt / PrismGlass", "媒体胶囊、切换动效与减少动态效果设计参考", "liburce0412-alt/prismglass-desktop"),
                 ("Yourkaikai / Melos", "歌词布局、切歌和逐字显示的交互参考", "Yourkaikai/Melos"),
                 ("ChissaQAQ / TaskbarLyrics", "轻量任务栏歌词与时间轴处理参考", "ChissaQAQ/TaskbarLyrics"),

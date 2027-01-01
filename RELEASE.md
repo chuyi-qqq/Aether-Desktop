@@ -1,4 +1,46 @@
-# Aether Desktop v0.5.0-preview.11
+# Aether Desktop v0.5.0-preview.13 · 灵动岛、分应用音量与设备面板
+
+[**下载 Windows 11 x64 便携版**](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.13/Aether-Desktop-v0.5.0-preview.13-Windows-x64.zip) · [SHA-256 校验](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.13/SHA256SUMS.txt) · [完整源码](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.13/Aether-Desktop-v0.5.0-preview.13-source.zip) · [English](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.13/README.en.md)
+
+这次可以把音乐和计时放到主屏顶部，也能直接从 Dock 调整单个应用的音量。这里汇总了自 preview.11 以来的变化，包含此前未单独发布的 preview.12 设备面板。
+
+## 主屏顶部的灵动岛
+
+在 **设置 → 桌面美化 → 布局** 打开「灵动岛」，关闭设置面板后即可看到。**默认关闭**，可独立于底部 Dock 使用。
+
+<img src="https://raw.githubusercontent.com/chuyi-qqq/Aether-Desktop/v0.5.0-preview.13/docs/images/orbit-0513.png" width="48%" alt="灵动岛播放器的示例封面、进度与播放按钮"> <img src="https://raw.githubusercontent.com/chuyi-qqq/Aether-Desktop/v0.5.0-preview.13/docs/images/orbit-tools-0513.png" width="48%" alt="灵动岛工具页中的日历、专注、待办和暂存">
+
+- 点一下展开播放器，点封面进入完整播放器。播放器支持定位且有可用时间轴时，可以拖动进度。点左下角切换到工具页，点耳机返回音乐。
+- 专注时优先显示倒计时，调音量时短暂显示音量条。指针移开后自动收起，游戏免打扰生效时让位。
+- 封面在展开和收起时连续移动。修复 Dock 在缺少封面时应用图标与唱片重叠、长标题滚入图标区域的问题。
+
+## 从 Dock 调整声音和设备
+
+点击喇叭就能切换耳机与音箱、调整主音量，或单独降低某个应用的音量。「活跃」按 Windows 音频会话筛选，静音中的应用也能找到。静音会保留原有音量刻度。
+
+<img src="https://raw.githubusercontent.com/chuyi-qqq/Aether-Desktop/v0.5.0-preview.13/docs/images/sound-0513.png" width="46%" alt="播放设备与分应用音量滑杆"> <img src="https://raw.githubusercontent.com/chuyi-qqq/Aether-Desktop/v0.5.0-preview.13/docs/images/bluetooth-0513.png" width="46%" alt="蓝牙设备连接状态与低电量提示">
+
+- **Wi-Fi** 显示信号质量百分比。点击已连接的网络名称不会断开连接，断开前会再次核对目标。
+- **蓝牙** 在 Windows 提供匹配的电量数据时显示剩余电量，低电量会高亮。电源面板也更新了插图。
+- **开始菜单** 输入 `>` 可选择 14 个面板。新增 `>sy` 声音、`>wifi` 无线网络、`>ly` 蓝牙、`>dy` 电源和 `>tp` 后台托盘。命令只打开面板，不会切换设备或断开网络。
+
+## 桌面交互和启动
+
+- 取消首页的三张布局预设，保留顶部状态栏、底栏尺寸和组件排序。调整悬停、按压和切页动画，尊重减少动态效果的偏好。
+- **Win + I 仍打开 Windows 自带设置**。Aether 设置右上角与控制中心底部都有直达按钮。Arke 和 Argus 继续独立管理各自的接管选项。
+- 启动时并行准备图形设备和读取配置，优先显示首帧。设备面板减少与当前页面无关的亮度查询和媒体刷新。
+
+## 升级与试用
+
+**已有用户**请正常退出旧版，保留旧版目录并备份整个 `AetherData`。将 `v0.5.0-preview.13` 解压到旧版本目录旁，再把备份副本放到新版 `体验版\Aether.exe` 旁。正常启动后，符合条件的登录自启会接续到新版。旧版曾接管文件夹的用户请先阅读[升级与恢复](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.13/RECOVERY.md)。
+
+**首次试用**可在解压后的 `v0.5.0-preview.13\体验版` 目录打开 PowerShell，运行 `.\Aether.exe --try`，保留 Windows 任务栏与系统快捷键。正常模式默认隐藏 Windows 任务栏并接管部分按键，可在设置中选择「退出并恢复」。
+
+本版通过 383 项常规测试和 15 项专项检查，离屏检查覆盖 465 个场景。配图均为演示数据。尚未覆盖 Windows 重启、跨屏缩放、长时间游戏及各种真实设备的电量上报。感谢 fursonek、Smooth 贡献者及各参考项目作者。
+
+[使用说明](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.13/PREVIEW.md) · [验证记录](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.13/VALIDATION.md) · [来源与致谢](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.13/CREDITS.md) · [与 preview.11 比较](https://github.com/chuyi-qqq/Aether-Desktop/compare/v0.5.0-preview.11...v0.5.0-preview.13)
+
+# 历史版本 · Aether Desktop v0.5.0-preview.11
 
 ## 2027-01-01 · 开始菜单直达、剪贴板筛选与待办编辑
 

@@ -89,9 +89,9 @@ fn secondary(act: &Act) -> Act {
     match act {
         Act::Open(What::Quick(q)) | Act::Toggle(What::Quick(q)) => Control::Quick(*q),
         Act::Bluetooth(_) | Act::RefreshBluetooth => Control::Quick(Quick::Bluetooth),
-        Act::RefreshWifi | Act::Wifi(_) | Act::Connect(..) | Act::Disconnect | Act::Submit(Field::WifiPassword) => Control::Quick(Quick::Wifi),
+        Act::RefreshWifi | Act::Wifi(_) | Act::Connect(..) | Act::Disconnect(_) | Act::Submit(Field::WifiPassword) => Control::Quick(Quick::Wifi),
         Act::Mute | Act::Slide(Slide::Volume) => Control::Quick(Quick::Sound),
-        Act::Slide(Slide::App(_)) | Act::MuteApp(..) | Act::Mixer => Control::Mixer,
+        Act::Slide(Slide::App(_)) | Act::MuteApp(..) | Act::Mixer | Act::ActiveAudio => Control::Mixer,
         Act::Output(id) => Control::Output(id.clone()),
         Act::Mode(_) | Act::Plan(_) | Act::Open(What::Menu(Menu::Power)) => Control::Quick(Quick::Power),
         Act::Performance(_) => Control::Performance,
@@ -127,6 +127,7 @@ fn secondary(act: &Act) -> Act {
         Act::Slide(Slide::IconSize) => Control::Module(Page::Bar),
         Act::Open(What::Settings(page)) | Act::FindSetting(page, ..) => Control::Module(*page),
         Act::ClearSettingsSearch | Act::BackToSearch => Control::Theme,
+        Act::Orbit(_) | Act::OrbitTools(_) => Control::Module(Page::Desktop),
         Act::Autostart(_) => Control::Module(Page::General),
         Act::Open(What::Menu(Menu::Language)) => return Act::Url("ms-settings:regionlanguage".into()),
         Act::Session(Session::Lock) => return Act::Url("ms-settings:lockscreen".into()),
@@ -142,6 +143,7 @@ fn secondary(act: &Act) -> Act {
             "ms-settings:network-wifi" | "ms-settings:privacy-location" => Control::Quick(Quick::Wifi),
             "ms-settings:bluetooth" | "ms-settings:connecteddevices" => Control::Quick(Quick::Bluetooth),
             "ms-settings:powersleep" => Control::Quick(Quick::Power),
+            "ms-settings:sound" => Control::Quick(Quick::Sound),
             "ms-settings:nightlight" | "ms-settings-connectabledevices:devicediscovery" => Control::Display,
             "ms-screenclip:" => return Act::Url("ms-settings:easeofaccess-keyboard".into()),
             "ms-settings:easeofaccess-display" => Control::Accessibility,
@@ -281,6 +283,7 @@ pub struct Sprite {
 }
 #[derive(Clone)]
 pub enum Drawn {
+    Album(Rc<Bitmap>),
     Icon(Rc<Bitmap>, f32),
     Tray(Rc<Bitmap>, Option<u32>, bool),
     /// Name to take a letter from while there is no icon.
@@ -294,6 +297,7 @@ pub enum Drawn {
 impl PartialEq for Drawn {
     fn eq(&self, o: &Self) -> bool {
         match (self, o) {
+            (Drawn::Album(a), Drawn::Album(b)) => Rc::ptr_eq(a, b),
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
             (Drawn::Tray(a, x, d), Drawn::Tray(b, y, e)) => Rc::ptr_eq(a, b) && x == y && d == e,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
@@ -314,6 +318,7 @@ pub struct Out {
     pub caret: Option<Rect>,
     /// The selection frame; it glides between places.
     pub ring: Option<(Rect, f32)>,
+    pub markers: [Option<Rect>; 2],
     pub sprites: Vec<Sprite>,
     pub wave: Option<(Rect, Color)>,
     pub thumbs: Vec<(isize, Rect)>,
@@ -355,6 +360,13 @@ pub enum Kind {
 impl<'a, 'p> Ui<'a, 'p> {
     pub fn new(p: &'a mut Painter<'p>, st: &'a State, ctx: Ctx) -> Self {
         Ui { p, st, composite: false, c: st.pal, out: Out::default(), ctx }
+    }
+    pub fn marker(&mut self, i: usize, r: Rect) {
+        if self.composite {
+            self.out.markers[i] = Some(r);
+        } else {
+            self.p.fill(r, 1.5, self.c.accent);
+        }
     }
     pub fn style(size: f32, weight: u16, color: Color, align: Align) -> TextStyle {
         TextStyle { size, weight, align, color, wrap: false }
@@ -660,6 +672,11 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
                 p.circle(x, y, radius + 0.9, rgb(if *dark { 0x172134 } else { 0xffffff }).alpha(0.85));
                 p.circle(x, y, radius, rgb(*tint));
             }
+        }
+        Drawn::Album(b) => {
+            let radius = r.w * 0.235;
+            p.image(b, r, radius, 1.);
+            p.rim(r.inset(0.5, 0.5), radius - 0.5, 1. / p.scale, Color::WHITE.alpha(0.36));
         }
         Drawn::Icon(b, o) => app_image(p, c, b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),

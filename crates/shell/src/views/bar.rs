@@ -592,7 +592,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, header: bool) {
             if !compact {
                 f.add(cell, |ui, r| {
                     ui.p.icon(net_glyph(st), r, glyph, if st.net.online { c.text } else { c.dim });
-                    let s = ui.spot(r, "网络", 10.0, Act::Toggle(What::Quick(Quick::Main)));
+                    let target = if st.net.wifi.is_some() && (st.net.wireless || st.net.name.is_empty()) { Quick::Wifi } else { Quick::Main };
+                    let s = ui.spot(r, tr("Network"), 10.0, Act::Toggle(What::Quick(target)));
                     s.detail = st.net.name.clone();
                     s.alt = Control::Network.menu();
                 });
@@ -600,7 +601,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, header: bool) {
             f.add(cell, |ui, r| {
                 ui.p.icon(volume_glyph(st), r, glyph, if st.sound.muted { c.dim } else { c.text });
                 let s = ui.spot(r, "音量", 10.0, Act::Toggle(What::Quick(Quick::Sound)));
-                s.detail = percent(st.sound.volume);
+                s.detail = if st.sound.muted { format!("{} · {}", tr("Muted"), percent(st.sound.volume)) } else { percent(st.sound.volume) };
+                s.tip = Some(format!("{} · {}", tr("Volume"), s.detail));
             });
             if let Some(b) = &st.battery {
                 f.add(cell, |ui, r| {
@@ -950,6 +952,9 @@ pub fn shot_place(st: &State) -> Option<Rect> {
     Some(rect(SHOT_GAP, (height(st) - SHOT_H) / 2.0, w, SHOT_H))
 }
 
+// Includes room for the composited marquee's leading feather.
+const MEDIA_GAP: f32 = 8. + smooth_compose::parts::MARQUEE_FEATHER;
+
 fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     match st.pill() {
@@ -967,27 +972,18 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
         }
         Pill::Media => {
             let Some(t) = &st.track else { return };
-            f.gap(8.0);
-            f.add(30.0, |ui, r| {
-                let r = if ui.styled() {
-                    let x = r.cx() + 3.;
-                    ui.p.circle(x, r.cy(), 13., smooth_core::color::rgb(0x191924));
-                    ui.p.arc(x, r.cy(), 10., 1., 0.1, 0.40, Color::WHITE.alpha(0.29));
-                    let art = r.center(28., 28.).offset(-2., 0.);
-                    ui.p.fill(art, 8., c.solid);
-                    art
+            f.gap(10.);
+            f.add(30., |ui, r| {
+                let art = r.center(30., 30.);
+                if let Some((_, cover, _)) = &st.cover {
+                    ui.p.image(cover, art, 9., 1.);
+                    ui.p.stroke(art, 9., 1., c.text.alpha(0.12));
                 } else {
-                    r.center(30., 30.)
-                };
-                match &st.cover {
-                    Some(k) => {
-                        ui.p.image(&k.1, r, 9.0, 1.0);
-                        ui.p.stroke(r, 9., 1., if c.dark { Color::WHITE.alpha(0.18) } else { Color::BLACK.alpha(0.10) });
-                    }
-                    None => ui.picture(&IconRef::App(t.app.clone()), r),
+                    // Application icons have their own silhouette. No album backing or record.
+                    ui.picture(&IconRef::App(t.app.clone()), art);
                 }
             });
-            f.gap(10.0);
+            f.gap(MEDIA_GAP);
             let motion = st.look.animations && !st.background_game;
             let animate = motion && t.playing;
             let lyrics = st.cfg.home.lyrics && st.lyrics.ready();

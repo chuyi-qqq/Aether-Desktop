@@ -254,6 +254,7 @@ pub struct Page {
     size: Rect,
     body: Option<Body>,
     hover: Option<Frame>,
+    markers: [Option<Frame>; 2],
     hot_pin: Option<String>,
     letter: Option<Frame>,
     jump_target: Option<f32>,
@@ -363,6 +364,7 @@ impl Page {
             size: Rect::default(),
             body: None,
             hover: None,
+            markers: [None, None],
             hot_pin: None,
             letter: None,
             jump_target: None,
@@ -403,6 +405,9 @@ impl Page {
             self.size = p;
             glass.pin(&self.root, p.w, p.h)?;
             glass.pin(&self.above, p.w, p.h)?;
+            for f in std::mem::take(&mut self.markers).into_iter().flatten() {
+                self.drop_part(&f.visual);
+            }
             // These are as large as the page.
             for f in [self.hover.take(), self.ring.take(), self.focus.take(), self.letter.take()].into_iter().flatten() {
                 self.drop_part(&f.visual);
@@ -415,6 +420,25 @@ impl Page {
             views::draw(&mut ui, w);
             out = ui.out;
         })?;
+        let direction = self
+            .out
+            .markers
+            .into_iter()
+            .zip(out.markers)
+            .enumerate()
+            .find_map(|(i, (before, after))| {
+                let (before, after) = (before?, after?);
+                let dx = after.cx() - before.cx();
+                let dy = after.cy() - before.cy();
+                if i == 0 && dy.abs() > 1. {
+                    Some((0., dy.signum() * 10.))
+                } else if i == 1 && dx.abs() > 1. {
+                    Some((dx.signum() * 14., 0.))
+                } else {
+                    None
+                }
+            })
+            .unwrap_or((0., 6.));
         self.out = out;
         self.parts(cx)?;
         self.sprites(cx)?;
@@ -430,8 +454,11 @@ impl Page {
                         }
                         fade(&b.clip, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
                         if matches!(w, What::Settings(_)) && !cx.motion.reduced {
-                            let offset = area.y * k;
-                            go(&b.clip, h!("Offset.Y"), Some(offset + 6. * k), offset, cx.motion.panel(), Duration::ZERO)?;
+                            for (prop, offset, delta) in [(h!("Offset.Y"), area.y, direction.1), (h!("Offset.X"), area.x, direction.0)] {
+                                if delta != 0. {
+                                    go(&b.clip, prop, Some((offset + delta) * k), (offset * k).round(), cx.motion.panel(), Duration::ZERO)?;
+                                }
+                            }
                         }
                         if let Some(old) = was {
                             self.retire(cx, old)?;
@@ -472,6 +499,20 @@ impl Page {
     fn parts(&mut self, cx: &Cx) -> Result<()> {
         let (k, pal, kids) = (cx.scale, &cx.st.pal, self.root.Children()?);
         let area = (self.size.w, self.size.h);
+        for (target, marker) in self.out.markers.iter().zip(&mut self.markers) {
+            if let Some(r) = target {
+                if marker.is_none() {
+                    let frame = Frame::new(cx.gfx, area, 0., pal.accent)?;
+                    kids.InsertAtTop(&frame.visual)?;
+                    *marker = Some(frame);
+                }
+                if let Some(f) = marker {
+                    f.go(px(*r, k), 1.5 * k, cx.motion.follow(), cx.motion.content_in())?;
+                }
+            } else if let Some(f) = marker.take() {
+                kids.Remove(&f.visual)?;
+            }
+        }
         match self.out.ring {
             Some((r, q)) => {
                 if self.ring.is_none() {
@@ -715,13 +756,13 @@ impl Page {
             Place::Body(_) => self.body.as_ref().map(|b| &b.hover),
         };
         if let Some(f) = frame {
-            let (by, on) = if at.is_some() { (2.0 * k, cx.motion.feedback()) } else { (0.0, cx.motion.bounce()) };
+            let (by, on) = if at.is_some() { (f.at().map_or(0., |r| (r.w.min(r.h) * 0.075).min(3. * k)), cx.motion.feedback()) } else { (0.0, cx.motion.bounce()) };
             f.squeeze(by, on)?;
         }
         let time = cx.motion.bloom();
         let Some(((x, y), (r, q))) = at.zip(self.spot(p).and_then(|s| Some((s.r, s.glow?)))).filter(|_| !time.is_zero()) else { return Ok(()) };
         let c = cx.st.pal.glow;
-        let light = c.alpha((c.a * 3.2).min(0.5));
+        let light = c.mix(cx.st.pal.accent, 0.38).alpha((c.a * 3.4).min(0.4));
         // Above what is painted, below what moves.
         let (host, above, x, y): (_, Visual, _, _) = match (p, &self.body) {
             (Place::Body(_), Some(b)) => (b.scroller.clone(), b.hover.visual.cast()?, x - b.area.x, y - b.area.y + b.scroll),
@@ -807,7 +848,12 @@ impl Page {
         // Within a list the highlight slides, across the page it does not.
         let near = |f: &Frame, r: Rect| {
             spring.filter(|_| {
-                f.at().is_some_and(|a| (a.w - r.w).abs() < 1.0 && (a.cx() - r.cx()).abs().min((a.cy() - r.cy()).abs()) < 1.0 && (a.cx() - r.cx()).hypot(a.cy() - r.cy()) < r.w.max(r.h) * 1.6)
+                f.at().is_some_and(|a| {
+                    (a.w - r.w).abs() < r.w * 0.28
+                        && (a.h - r.h).abs() < r.h * 0.3
+                        && (a.cx() - r.cx()).abs().min((a.cy() - r.cy()).abs()) < 1.0
+                        && (a.cx() - r.cx()).hypot(a.cy() - r.cy()) < r.w.max(r.h) * 1.6
+                })
             })
         };
         let mut done = [false; 2];
@@ -1028,12 +1074,22 @@ impl Surface {
         if matches!(what, What::Menu(_)) {
             glass.over()?;
         }
-        glass.style(style, &cx.st.pal)?;
+        glass.style(style, &Self::palette(cx, what))?;
         glass.set_anchor(anchor.0, anchor.1)?;
         let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
         s.page.paint(cx, &s.glass, what, r, false)?;
         Ok(s)
+    }
+    fn palette(cx: &Cx, w: &What) -> smooth_core::color::Palette {
+        let mut colors = cx.st.pal;
+        if matches!(w, What::Orbit(_)) {
+            colors.dark = true;
+            colors.solid = smooth_core::color::rgb(0x08090c);
+            colors.tint = (colors.solid, colors.solid);
+            colors.rim = Color::WHITE.alpha(0.16);
+        }
+        colors
     }
     fn shape(&self, cx: &Cx, r: Rect) -> Shape {
         Shape { rect: px(r, cx.scale), radius: views::radius(&self.what, r.h) * cx.scale }
@@ -1071,7 +1127,23 @@ impl Surface {
             let (out, into) = if matches!(what, What::Quick(crate::state::Quick::Main)) { (Duration::ZERO, Duration::ZERO) } else { (cx.motion.content_out(), cx.motion.content_in()) };
             if !into.is_zero() {
                 let (ax, ay) = self.glass.anchor();
-                for v in [&next.root, &next.above] {
+                // The two pages share a top-centre anchor. Carry the cover through the
+                // same spring as the shell, without a second copy fading underneath.
+                let artwork = if matches!(what, What::Orbit(_)) { self.page.sprites.get("orbit-art").zip(next.sprites.get("orbit-art")) } else { None };
+                let mut shared = false;
+                if let Some((old, new)) = artwork.filter(|(a, b)| a.sprite.draw == b.sprite.draw) {
+                    if let (Some((before, _)), Some((after, _))) = (&old.pic, &new.pic) {
+                        let a = px(old.sprite.r, cx.scale);
+                        let b = px(new.sprite.r, cx.scale);
+                        let origin = a.x + (next.size.w - self.page.size.w) * ax;
+                        go(after, h!("Offset.X"), Some(origin), b.x, spring, Duration::ZERO)?;
+                        go(after, h!("Offset.Y"), Some(a.y), b.y, spring, Duration::ZERO)?;
+                        scale(after, Some(a.w / b.w.max(1.)), 1., spring, Duration::ZERO)?;
+                        before.SetOpacity(0.)?;
+                        shared = true;
+                    }
+                }
+                for v in [&next.root, &next.above].into_iter().take(if shared { 1 } else { 2 }) {
                     fade(v, Some(0.0), 1.0, into, out.mul_f32(0.15))?;
                     // It opens up together with the glass.
                     v.SetCenterPoint(Vector3 { X: next.size.w * ax, Y: next.size.h * ay, Z: 0.0 })?;
@@ -1089,7 +1161,7 @@ impl Surface {
     }
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
-        self.glass.style(style, &cx.st.pal)?;
+        self.glass.style(style, &Self::palette(cx, &self.what))?;
         for (p, _) in self.old.drain(..) {
             p.remove(&self.glass);
         }

@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! Springs that can be interrupted at any moment without a jump, and the motion
 //! tokens the shell is built from. No OS code.
 
@@ -174,7 +174,7 @@ impl Motion {
     }
     /// The pill growing into a panel, an island opening.
     pub fn panel(&self) -> Option<Spring> {
-        self.spring(24.0, 0.96)
+        self.spring(27.0, 0.90)
     }
     /// Shrinking back never overshoots: a bounce on the way out reads as a glitch.
     pub fn retreat(&self) -> Option<Spring> {
@@ -182,7 +182,7 @@ impl Motion {
     }
     /// Selection rings, dragged things finding their place, icon magnification.
     pub fn follow(&self) -> Option<Spring> {
-        self.spring(35.0, 0.98)
+        self.spring(39.0, 0.91)
     }
     pub fn scroll(&self) -> Option<Spring> {
         self.spring(39.0, 1.0)
@@ -191,10 +191,10 @@ impl Motion {
         self.spring(28., 0.97)
     }
     pub fn content_in(&self) -> Duration {
-        self.time(162.0)
+        self.time(148.0)
     }
     pub fn content_out(&self) -> Duration {
-        self.time(108.0)
+        self.time(94.0)
     }
     pub fn dismiss(&self) -> Duration {
         self.time(124.0)

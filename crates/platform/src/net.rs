@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-27, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! Connection, Wi-Fi networks, Bluetooth.
 use crate::Post;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -22,6 +22,12 @@ pub struct Wifi {
     pub connected: bool,
     /// What Windows calls it; not always the name of the network.
     pub profile: String,
+}
+
+impl Wifi {
+    pub fn needs_password(&self) -> bool {
+        self.secure && !self.known && !self.connected
+    }
 }
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Bluetooth {
@@ -49,6 +55,12 @@ pub struct Net {
     pub failed: Option<String>,
     pub devices: Vec<Bluetooth>,
 }
+
+impl Net {
+    pub fn asking_for(&self, ssid: &str) -> bool {
+        self.wifi == Some(true) && !self.blocked && self.networks.iter().any(|w| w.ssid == ssid && w.needs_password())
+    }
+}
 #[derive(Clone, Debug)]
 pub enum Cmd {
     Refresh,
@@ -62,7 +74,7 @@ pub enum Cmd {
     Connect(String, Option<String>),
     /// See whether joining this network has worked; so many looks are left, and whether to forget on failure.
     Check(String, u8, bool),
-    Disconnect,
+    Disconnect(String),
 }
 
 fn radio(kind: RadioKind) -> Option<Radio> {
@@ -167,7 +179,10 @@ impl Wlan {
     fn read(&self, net: &mut Net) {
         match self.list() {
             Ok(l) => (net.networks, net.blocked) = (l, false),
-            Err(e) => net.blocked = e == ERROR_ACCESS_DENIED.0,
+            Err(e) => {
+                net.networks.clear();
+                net.blocked = e == ERROR_ACCESS_DENIED.0;
+            }
         }
     }
     fn list(&self) -> std::result::Result<Vec<Wifi>, u32> {
@@ -178,6 +193,9 @@ impl Wlan {
         let entries = self.entries().unwrap_or_default();
         // Gone since the list was shown.
         let e = entries.iter().find(|e| e.wifi.ssid == ssid)?;
+        if e.wifi.connected || e.wifi.needs_password() != password.is_some() {
+            return None;
+        }
         let save = |xml: String, replace: bool| unsafe {
             let mut why = 0;
             WlanSetProfile(self.handle, &self.interface, 0, &HSTRING::from(xml), None, replace, None, &mut why) == 0
@@ -286,6 +304,27 @@ fn profile_for(ssid: &str, password: &str, auth: DOT11_AUTH_ALGORITHM, cipher: D
     Some(format!("<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\"><name>{s}</name><SSIDConfig><SSID><name>{s}</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>{mode}</connectionMode><MSM><security><authEncryption><authentication>{auth_name}</authentication><encryption>{enc_name}</encryption><useOneX>false</useOneX></authEncryption>{key}</security></MSM></WLANProfile>"))
 }
 
+// A driver name often contains a service suffix. Never infer an identity from
+// a shared prefix or override an exact container match with a name match.
+fn battery_owner(devices: &[Bluetooth], id: Option<GUID>, name: &str) -> Option<usize> {
+    let mut candidates = devices.iter().enumerate().filter(|(_, d)| {
+        if !d.connected {
+            return false;
+        }
+        match (id, d.container) {
+            (Some(a), Some(b)) => a == b,
+            _ => !d.name.trim().is_empty() && name.trim().eq_ignore_ascii_case(d.name.trim()),
+        }
+    });
+    if let Some(id) = id {
+        if let Some(i) = devices.iter().position(|d| d.connected && d.container == Some(id)) {
+            return Some(i);
+        }
+    }
+    let (i, _) = candidates.next()?;
+    candidates.next().is_none().then_some(i)
+}
+
 fn paired() -> Vec<Bluetooth> {
     const CONTAINER: &HSTRING = h!("System.Devices.Aep.ContainerId");
     const CONNECTED: &HSTRING = h!("System.Devices.Aep.IsConnected");
@@ -314,20 +353,24 @@ fn paired() -> Vec<Bluetooth> {
     }
     // Battery levels hang on a driver-level device with a similar name.
     if out.iter().any(|d| d.connected) {
-        let levels = || -> Result<Vec<(String, u8)>> {
-            let props: windows_collections::IIterable<HSTRING> = vec![BATTERY.clone()].into();
+        const OWNER: &HSTRING = h!("System.Devices.ContainerId");
+        let levels = || -> Result<Vec<(Option<GUID>, String, u8)>> {
+            let props: windows_collections::IIterable<HSTRING> = vec![BATTERY.clone(), OWNER.clone()].into();
             let all = DeviceInformation::FindAllAsyncWithKindAqsFilterAndAdditionalProperties(h!("System.Devices.DeviceInstanceId:~<\"BTH\""), &props, DeviceInformationKind::Device)?.join()?;
             Ok(all
                 .into_iter()
                 .filter_map(|d| {
                     let v = d.Properties().ok()?.Lookup(BATTERY).ok()?.cast::<windows::Foundation::IReference<u8>>().ok()?.Value().ok()?;
-                    Some((d.Name().ok()?.to_string(), v))
+                    let owner = d.Properties().ok()?.Lookup(OWNER).ok().and_then(|v| v.cast::<windows::Foundation::IReference<GUID>>().ok()?.Value().ok()).filter(|id| *id != GUID::zeroed());
+                    (v <= 100).then(|| (owner, d.Name().unwrap_or_default().to_string(), v))
                 })
                 .collect())
         };
-        for (name, v) in levels().unwrap_or_default() {
-            if let Some(d) = out.iter_mut().find(|d| d.connected && name.starts_with(&d.name)) {
-                d.battery = Some(v.min(100));
+        let mut values = levels().unwrap_or_default();
+        values.sort_by_key(|(id, _, _)| id.is_none());
+        for (id, name, v) in values {
+            if let Some(i) = battery_owner(&out, id, &name) {
+                out[i].battery.get_or_insert(v);
             }
         }
     }
@@ -403,11 +446,17 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                         }
                     }
                 }
-                Cmd::Disconnect => unsafe {
+                Cmd::Disconnect(ssid) => {
                     if let Some(w) = Wlan::open() {
-                        WlanDisconnect(w.handle, &w.interface, None);
+                        // A click in an old list must not disconnect the new network.
+                        if w.list().is_ok_and(|items| items.iter().any(|n| n.connected && n.ssid == ssid)) {
+                            unsafe {
+                                WlanDisconnect(w.handle, &w.interface, None);
+                            }
+                        }
                     }
-                },
+                    later(&own, 700, Cmd::Scan);
+                }
                 _ => {}
             }
             status(&mut net);
@@ -455,6 +504,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn charge_requires_a_matching_device() {
+        let buds = |id, name: &str| Bluetooth { name: name.into(), container: id, connected: true, ..Default::default() };
+        let a = Some(GUID::from_u128(1));
+        let b = Some(GUID::from_u128(2));
+        let mut devices = [buds(a, "Pods"), buds(b, "Pods Pro"), buds(None, "Pods")];
+        assert_eq!(battery_owner(&devices, b, "Pods"), Some(1));
+        assert_eq!(battery_owner(&devices, None, "Pods"), None);
+        assert_eq!(battery_owner(&devices, None, "Pods Pro Service"), None);
+        assert_eq!(battery_owner(&devices, None, "PODS PRO"), Some(1));
+        assert_eq!(battery_owner(&devices, a, "Pods Pro"), Some(0));
+        devices[0].connected = false;
+        assert_eq!(battery_owner(&devices, a, "Pods Pro"), None);
+        assert_eq!(battery_owner(&devices, None, "Pods"), Some(2));
+    }
+
+    #[test]
+    fn hidden_or_changed_network_drops_password_prompt() {
+        let mut n = Net { wifi: Some(true), networks: vec![Wifi { ssid: "A".into(), secure: true, ..Default::default() }], ..Default::default() };
+        assert!(n.asking_for("A"));
+        assert!(!n.asking_for("B"));
+        n.blocked = true;
+        assert!(!n.asking_for("A"));
+        n.blocked = false;
+        n.networks[0].known = true;
+        assert!(!n.asking_for("A"));
+        n.networks[0].known = false;
+        n.networks[0].connected = true;
+        assert!(!n.asking_for("A"));
+        n.networks.clear();
+        assert!(!n.asking_for("A"));
+    }
+
+    #[test]
     fn read_again_only_when_our_adapter_finishes_scanning() {
         let (tx, rx) = channel();
         let n = Notice { interface: GUID::from_u128(1), until: Instant::now(), tx };
@@ -474,8 +556,8 @@ mod tests {
     #[test]
     fn a_missing_notification_leaves_other_requests_free_and_still_updates_the_list() {
         let (tx, rx) = channel();
-        tx.send(Cmd::Disconnect).unwrap();
-        assert!(matches!(Scan::next(&rx, Some(Instant::now() + Duration::from_secs(4))), Some(Cmd::Disconnect)));
+        tx.send(Cmd::Disconnect("example".into())).unwrap();
+        assert!(matches!(Scan::next(&rx, Some(Instant::now() + Duration::from_secs(4))), Some(Cmd::Disconnect(_))));
         let until = Instant::now();
         assert!(matches!(Scan::next(&rx, Some(until)), Some(Cmd::Scanned(t)) if t == until));
     }

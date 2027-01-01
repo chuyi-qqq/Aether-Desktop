@@ -4,6 +4,7 @@ use super::bar::{battery_glyph, net_glyph, percent, volume_glyph};
 use super::finish::Tone;
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::color::{rgb, Color};
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use smooth_platform::power::Mode;
@@ -352,10 +353,21 @@ fn main_size(st: &State, ctx: Ctx) -> (f32, bool, bool) {
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
         Quick::Main => main_size(st, ctx).0,
-        Quick::Wifi => 440.,
-        Quick::Bluetooth => PAD * 2. + 48. + (st.net.devices.len().clamp(2, 6) as f32) * 48. + 46.,
+        Quick::Wifi => {
+            if st.net.blocked {
+                440.
+            } else {
+                (PAD * 2. + 48. + 46. + wifi_content(st).max(135.)).min(490.)
+            }
+        }
+        Quick::Bluetooth => PAD * 2. + 48. + (st.net.devices.len().clamp(2, 6) as f32) * RADIO_ROW + 46.,
         Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
-        Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
+        Quick::Sound if st.sound.device.is_empty() && st.sound.devices.is_empty() => 226.,
+        Quick::Sound => (PAD * 2.
+            + 48.
+            + if st.cfg.look.finish == smooth_core::config::Finish::Classic || !st.look.transparency || st.cfg.look.glass == smooth_core::config::Glass::Solid { 84. } else { AUDIO_TOP }
+            + sound_content(st))
+        .min(620.),
         Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
     };
     (W, h.min(ctx.h - 24.0))
@@ -377,12 +389,7 @@ pub fn draw(ui: &mut Ui, q: Quick) {
         }
         Quick::Wifi => wifi(ui, a),
         Quick::Bluetooth => bluetooth(ui, a),
-        Quick::Sound => {
-            let mut a = a;
-            head(ui, &mut a, tr("Sound"), None);
-            let st = ui.st;
-            ui.out.body = Some((a, 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)));
-        }
+        Quick::Sound => sound(ui, a),
         Quick::Power => power(ui, a),
     }
 }
@@ -398,9 +405,8 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
     ui.text(title, h, 15.0, 600, ui.c.text);
 }
 
-/// A wide tile: the left part switches, the arrow leads further.
-#[allow(clippy::too_many_arguments)]
-fn wide(ui: &mut Ui, r: Rect, glyph: char, title: &str, sub: &str, on: bool, act: Act, more: Option<Act>) {
+/// Radio switches live inside the device page. The entire tile opens that page.
+fn wide(ui: &mut Ui, r: Rect, glyph: char, title: &str, sub: &str, on: bool, act: Act) {
     let c = ui.c;
     let tone = match glyph {
         g::BLUETOOTH => Tone::Iris,
@@ -419,7 +425,7 @@ fn wide(ui: &mut Ui, r: Rect, glyph: char, title: &str, sub: &str, on: bool, act
         ui.p.fill(r, 17., if on { c.accent.alpha(0.24) } else { c.card });
     }
     let s = ui.spot(r, &format!("{title}: {sub}"), 17.0, act);
-    s.role = Role::Toggle(on);
+    s.tip = Some(format!("{title} · {sub}"));
     let mut a = r.inset(11.0, 0.0);
     let i = a.cut_left(36.0).center(36.0, 36.0);
     if ui.styled() {
@@ -441,15 +447,12 @@ fn wide(ui: &mut Ui, r: Rect, glyph: char, title: &str, sub: &str, on: bool, act
         ui.p.icon(glyph, i, 16.0, if on { c.on_accent } else { c.text });
     }
     a.cut_left(10.0);
-    if let Some(m) = more {
-        let b = a.cut_right(22.0);
-        if ui.styled() {
-            let tab = b.offset(3., 0.).center(23., 29.);
-            ui.p.fill(tab, 11., if on { ink.alpha(0.09) } else { c.well });
-        }
-        ui.p.icon(g::RIGHT, b.offset(if ui.styled() { 3. } else { 0. }, 0.), 11.0, if ui.styled() && on { ink } else { c.dim });
-        ui.spot(rect(b.x - 6.0, r.y, r.right() - b.x + 6.0, r.h), &format!("{title}: {}", tr("more")), 17.0, m);
+    let b = a.cut_right(22.0);
+    if ui.styled() {
+        let tab = b.offset(3., 0.).center(23., 29.);
+        ui.p.fill(tab, 11., if on { ink.alpha(0.09) } else { c.well });
     }
+    ui.p.icon(g::RIGHT, b.offset(if ui.styled() { 3. } else { 0. }, 0.), 11., if ui.styled() && on { ink } else { c.dim });
     ui.text(title, rect(a.x, a.cy() - 18.0, a.w, 18.0), 13.0, 600, c.text);
     ui.text(sub, rect(a.x, a.cy() + 1.0, a.w, 16.0), 11.5, 400, c.dim);
 }
@@ -522,7 +525,8 @@ fn main(ui: &mut Ui, mut a: Rect) {
         controls(ui, a, false);
     }
     ui.icon_button(foot.cut_right(36.0), g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power)));
-    ui.icon_button(foot.cut_right(36.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Desktop)));
+    ui.icon_button(foot.cut_right(36.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Desktop))).tip = Some("Aether 设置".into());
+    ui.icon_button(foot.cut_right(36.), g::SCREEN, "Windows 设置", Act::Url("ms-settings:".into())).tip = Some("Windows 设置".into());
     ui.icon_button(foot.cut_right(36.0), g::LOCK, tr("Lock"), Act::Session(Session::Lock));
     ui.icon_button(foot.cut_right(36.0), '\u{E7FC}', "游戏免打扰", Act::Open(What::Settings(Page::Games)));
     if let Some(b) = &st.battery {
@@ -560,18 +564,9 @@ fn controls(ui: &mut Ui, mut a: Rect, scroll: bool) {
     let name = if n.name.is_empty() { tr("Not connected") } else { &n.name };
     match n.wifi {
         Some(on) if n.wireless || n.name.is_empty() => {
-            wide(ui, row[0], if on { net_glyph(st) } else { g::WIFI[0] }, "Wi-Fi", if on { name } else { tr("Off") }, on, Act::Wifi(!on), Some(Act::Open(What::Quick(Quick::Wifi))))
+            wide(ui, row[0], if on { net_glyph(st) } else { g::WIFI[0] }, "Wi-Fi", if on { name } else { tr("Off") }, on, Act::Open(What::Quick(Quick::Wifi)))
         }
-        w => wide(
-            ui,
-            row[0],
-            net_glyph(st),
-            tr("Network"),
-            name,
-            n.online,
-            if w.is_some() { Act::Open(What::Quick(Quick::Wifi)) } else { Act::Url("ms-settings:network-status".into()) },
-            w.map(|_| Act::Open(What::Quick(Quick::Wifi))),
-        ),
+        w => wide(ui, row[0], net_glyph(st), tr("Network"), name, n.online, if w.is_some() { Act::Open(What::Quick(Quick::Wifi)) } else { Act::Url("ms-settings:network-status".into()) }),
     }
     let bt = n.bluetooth.unwrap_or(false);
     let sub = match n.devices.iter().find(|d| d.connected) {
@@ -580,16 +575,7 @@ fn controls(ui: &mut Ui, mut a: Rect, scroll: bool) {
         Some(d) => &d.name,
         None => tr("On"),
     };
-    wide(
-        ui,
-        row[1],
-        g::BLUETOOTH,
-        "蓝牙",
-        sub,
-        bt,
-        n.bluetooth.map_or_else(|| Act::Url("ms-settings:bluetooth".into()), |on| Act::Bluetooth(!on)),
-        n.bluetooth.map(|_| Act::Open(What::Quick(Quick::Bluetooth))),
-    );
+    wide(ui, row[1], g::BLUETOOTH, tr("Bluetooth"), sub, bt, if n.bluetooth.is_some() { Act::Open(What::Quick(Quick::Bluetooth)) } else { Act::Url("ms-settings:bluetooth".into()) });
     a.cut_top(8.0);
     let row = a.cut_top(row_h).columns(2, 8.0);
     let out = st.sound.devices.iter().find(|d| d.id == st.sound.device);
@@ -600,12 +586,11 @@ fn controls(ui: &mut Ui, mut a: Rect, scroll: bool) {
         tr("Sound"),
         out.map_or(tr("No output"), |d| &d.name),
         !st.sound.muted && out.is_some(),
-        Act::Mute,
-        Some(Act::Open(What::Quick(Quick::Sound))),
+        Act::Open(What::Quick(Quick::Sound)),
     );
     let plan = st.mode.map(mode_name).or(st.plans.iter().find(|p| p.active).map(|p| p.name.as_str())).unwrap_or("");
     let saver = st.battery.is_some_and(|b| b.saver) || st.mode == Some(Mode::Efficiency);
-    wide(ui, row[1], if saver { g::LEAF } else { g::SPEED }, tr("Power"), plan, saver, Act::Open(What::Quick(Quick::Power)), Some(Act::Open(What::Quick(Quick::Power))));
+    wide(ui, row[1], if saver { g::LEAF } else { g::SPEED }, tr("Power"), plan, saver, Act::Open(What::Quick(Quick::Power)));
     a.cut_top(12.0);
     if let Some(s) = brightness(st, ui.ctx) {
         ui.slider(a.cut_top(38.0), s.level, Some(g::SUN), tr("Brightness"), Slide::Brightness(s.monitor));
@@ -614,7 +599,23 @@ fn controls(ui: &mut Ui, mut a: Rect, scroll: bool) {
     let mut volume = a.cut_top(38.0);
     let button = volume.cut_right(38.0);
     volume.cut_right(6.0);
-    ui.slider(volume, if st.sound.muted { 0.0 } else { st.sound.volume }, Some(volume_glyph(st)), tr("Volume"), Slide::Volume);
+    let mute = volume.cut_left(38.);
+    if st.sound.device.is_empty() {
+        ui.center(tr("No output"), volume, 13., 500, c.dim);
+    } else {
+        let ink = if st.sound.muted { ui.ink(Tone::Rose) } else { c.accent };
+        ui.slab(mute, 14., ink.alpha(0.14));
+        ui.p.icon(volume_glyph(st), mute, 17., ink);
+        let action = if st.sound.muted { tr("Unmute") } else { tr("Mute") };
+        let hit = ui.spot(mute, action, 14., Act::Mute);
+        hit.role = Role::Toggle(st.sound.muted);
+        hit.tip = Some(action.into());
+        volume.cut_left(6.);
+        ui.slab(volume, 14., c.card);
+        let label = volume.cut_right(52.);
+        ui.center(&percent(st.sound.volume), label, 12.5, 650, ink);
+        volume_track(ui, volume, st.sound.volume, st.sound.muted, tr("Volume"), Slide::Volume);
+    }
     a.cut_top(10.0);
 
     if ui.styled() {
@@ -701,6 +702,108 @@ fn shortcuts(ui: &mut Ui, mut a: Rect) {
     }
 }
 
+const RADIO_ROW: f32 = 60.;
+fn wifi_content(st: &State) -> f32 {
+    let prompt = st.wifi_ask.as_deref().is_some_and(|id| st.net.asking_for(id));
+    st.net.networks.len() as f32 * RADIO_ROW + if prompt { 46. } else { 0. }
+}
+
+fn radio_icon(ui: &Ui, r: Rect, on: bool, tone: Tone, glyph: char) {
+    let ink = ui.ink(tone);
+    if ui.styled() && on {
+        ui.enamel(r, 12., ink);
+        ui.p.icon(glyph, r, 18., if ui.c.dark { rgb(0x122841) } else { Color::WHITE });
+    } else {
+        ui.p.fill(r, 12., ink.alpha(0.11));
+        ui.p.icon(glyph, r, 17., ink);
+    }
+}
+fn wifi_rows(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let ink = ui.ink(Tone::Ocean);
+    for w in &st.net.networks {
+        let r = a.cut_top(RADIO_ROW).inset(0., 3.);
+        ui.slab(r, 15., if w.connected { ink.alpha(0.14) } else { c.card });
+        let mut row = r.inset(10., 0.);
+        let signal = w.signal.min(100);
+        let strength = smooth_core::i18n::percent(signal);
+        let info = format!("{} · {} {}", w.ssid, tr("Signal strength"), strength);
+        radio_icon(ui, row.cut_left(36.).center(36., 36.), w.connected, Tone::Ocean, g::WIFI[signal.div_ceil(25).clamp(1, 4) as usize]);
+        row.cut_left(10.);
+        if w.connected {
+            let width = (ui.p.measure(tr("Disconnect"), 12., 600) + 24.).clamp(68., row.w * 0.46);
+            let b = row.cut_right(width).center(width, 31.);
+            ui.p.fill(b, 11., c.card);
+            ui.center(tr("Disconnect"), b.inset(6., 0.), 12., 600, c.text);
+            let hit = ui.spot(b, &format!("{} {}", tr("Disconnect"), w.ssid), 11., Act::Disconnect(w.ssid.clone()));
+            hit.tip = Some(info);
+            hit.detail = tr("Connected").into();
+        } else {
+            let hit = ui.spot(r, &w.ssid, 15., Act::Connect(w.ssid.clone(), w.needs_password()));
+            hit.tip = Some(info);
+            hit.detail = format!("{} · {}", tr("Connect"), strength);
+            ui.p.icon(g::RIGHT, row.cut_right(18.), 12., c.dim);
+        }
+        row.cut_right(7.);
+        let mut top = row.cut_top(29.);
+        if w.secure {
+            ui.p.icon(g::LOCK, top.cut_right(16.).offset(0., 3.), 11., c.dim);
+        }
+        ui.text(&w.ssid, top.offset(0., 3.), 13., 650, c.text);
+        let sub = row.cut_top(17.);
+        let failed = st.net.failed.as_deref() == Some(&w.ssid);
+        let colour = if w.connected {
+            ink
+        } else if failed {
+            c.warn
+        } else {
+            c.dim
+        };
+        let text = if w.connected {
+            tr("Connected")
+        } else if failed {
+            tr("Could not connect")
+        } else {
+            tr("Signal strength")
+        };
+        ui.text(&format!("{text}  ·  {strength}"), sub, 11.5, 500, colour);
+        if st.wifi_ask.as_deref() == Some(w.ssid.as_str()) && w.needs_password() {
+            let mut f = a.cut_top(46.).inset(0., 4.);
+            ui.button(f.cut_right(90.), None, tr("Connect"), Kind::Primary, Act::Submit(Field::WifiPassword));
+            f.cut_right(8.);
+            ui.field(f, Field::WifiPassword, tr("Password"), Some(g::KEY), 13.);
+        }
+    }
+}
+
+fn bluetooth_rows(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    for d in &st.net.devices {
+        let r = a.cut_top(RADIO_ROW).inset(0., 3.);
+        let ink = ui.ink(Tone::Iris);
+        ui.slab(r, 15., if d.connected { ink.alpha(0.13) } else { c.card });
+        let mut row = r.inset(10., 0.);
+        let menu = Control::Device(d.clone()).menu();
+        let status = if d.connected { tr("Connected") } else { tr("Paired") };
+        let audio = d.container.filter(|_| d.connected).and_then(|id| st.sound.devices.iter().filter(|s| s.container == Some(id)).min_by_key(|e| e.id != st.sound.device));
+        let glyph = audio.map_or(g::BLUETOOTH, |e| if e.headphones { g::HEADPHONES } else { g::SPEAKER });
+        let info = if audio.is_some_and(|e| e.id == st.sound.device) { format!("{status} · {}", tr("Play through")) } else { status.to_string() };
+        let s = ui.spot(r, &d.name, 15., menu.clone());
+        s.alt = d.container.map_or(menu, Act::DeviceOptions);
+        s.detail = if let Some(b) = d.battery { format!("{} · {}", info, smooth_core::i18n::percent(b)) } else { info.clone() };
+        s.tip = Some(format!("{} · {}", d.name, s.detail));
+        radio_icon(ui, row.cut_left(36.).center(36., 36.), d.connected, Tone::Iris, glyph);
+        row.cut_left(10.);
+        ui.p.icon(g::MORE, row.cut_right(21.), 16., c.dim);
+        if let Some(b) = d.battery {
+            charge(ui, row.cut_right(74.), b);
+            row.cut_right(5.);
+        }
+        ui.text(&d.name, rect(row.x, row.cy() - 19., row.w, 20.), 13., 650, c.text);
+        ui.text(&info, rect(row.x, row.cy() + 2., row.w, 16.), 11.5, 500, if d.connected { ink } else { c.dim });
+    }
+}
+
 fn wifi(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let on = st.net.wifi.unwrap_or(false);
@@ -718,34 +821,38 @@ fn wifi(ui: &mut Ui, mut a: Rect) {
     ui.button(foot, None, tr("Network settings"), Kind::Normal, Act::Url("ms-settings:network-wifi".into()));
     a.cut_bottom(10.0);
     if !on {
-        ui.empty(a, g::WIFI[0], tr("Wi-Fi is off"), "");
+        ui.empty(a, g::WIFI[0], if st.net.wifi.is_none() { tr("Not available") } else { tr("Wi-Fi is off") }, "");
     } else if st.net.blocked {
-        ui.empty(rect(a.x, a.y, a.w, a.h - 40.0), g::PLACE, tr("Windows hides the network list"), tr("Allow location access for desktop apps"));
-        ui.button(rect(a.cx() - 90.0, a.bottom() - 110.0, 180.0, 34.0), None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-location".into()));
+        let prompt = a.cut_bottom(38.).center(180., 34.);
+        if a.h >= 112. {
+            ui.empty(a, g::PLACE, tr("Windows hides the network list"), tr("Allow location access for desktop apps"));
+        } else {
+            ui.center(tr("Windows hides the network list"), a, 12., 600, ui.c.dim);
+        }
+        ui.button(prompt, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-location".into()));
     } else if st.net.networks.is_empty() {
         ui.empty(a, g::WIFI[4], tr("Looking for networks…"), "");
     } else {
-        let ask = st.wifi_ask.is_some() as u8 as f32 * 46.0;
-        ui.out.body = Some((a, st.net.networks.len() as f32 * 48.0 + ask));
+        ui.out.body = Some((a, wifi_content(st)));
     }
 }
 
 fn bluetooth(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let on = st.net.bluetooth.unwrap_or(false);
-    head(ui, &mut a, "蓝牙", st.net.bluetooth.map(|on| (on, Act::Bluetooth(!on))));
+    head(ui, &mut a, tr("Bluetooth"), st.net.bluetooth.map(|on| (on, Act::Bluetooth(!on))));
     let mut foot = a.cut_bottom(36.0);
     let button = foot.cut_right(40.);
     foot.cut_right(8.);
-    ui.button(foot, Some(g::SETTINGS), "管理蓝牙设备", Kind::Normal, Act::Url("ms-settings:bluetooth".into()));
-    ui.icon_button(button, g::REFRESH, "刷新设备", Act::RefreshBluetooth).tip = Some("刷新设备".into());
+    ui.button(foot, Some(g::SETTINGS), tr("Manage devices"), Kind::Normal, Act::Url("ms-settings:bluetooth".into()));
+    ui.icon_button(button, g::REFRESH, tr("Refresh devices"), Act::RefreshBluetooth).tip = Some(tr("Refresh devices").into());
     a.cut_bottom(10.0);
     if !on {
-        ui.empty(a, g::BLUETOOTH, if st.net.bluetooth.is_none() { "未检测到蓝牙适配器" } else { tr("Bluetooth is off") }, "");
+        ui.empty(a, g::BLUETOOTH, if st.net.bluetooth.is_none() { tr("Not available") } else { tr("Bluetooth is off") }, "");
     } else if st.net.devices.is_empty() {
-        ui.empty(a, g::BLUETOOTH, tr("No paired devices"), "在 Windows 设置中添加设备");
+        ui.empty(a, g::BLUETOOTH, tr("No paired devices"), tr("Bluetooth and devices"));
     } else {
-        ui.out.body = Some((a, st.net.devices.len() as f32 * 48.0));
+        ui.out.body = Some((a, st.net.devices.len() as f32 * RADIO_ROW));
     }
 }
 
@@ -757,8 +864,29 @@ fn power(ui: &mut Ui, mut a: Rect) {
         a.cut_top(12.0);
         ui.card(r);
         r = r.inset(16.0, 0.0);
+        if ui.styled() && ui.translucent() && r.w >= 274. {
+            let sky = r.cut_right(106.);
+            let (x, y) = (sky.x, sky.cy());
+            let sun = ui.ink(if b.percent <= 15 && !b.plugged { Tone::Rose } else { Tone::Amber });
+            let blade = ui.ink(Tone::Ocean);
+            ui.p.circle(x + 73., y - 7., 17., sun.alpha(0.1));
+            ui.p.circle(x + 73., y - 7., 10., sun.mix(rgb(0xffb656), 0.75));
+            ui.p.polygon((x, y), &[(0., 19.), (22., 7.), (53., 12.), (79., 4.), (106., 18.), (106., 20.), (0., 20.)], ui.ink(Tone::Mint).alpha(0.40));
+            for (dx, dy, h) in [(27., -8., 16.), (55., 1., 10.)] {
+                let o = (x + dx, y + dy);
+                ui.p.polygon(o, &[(-0.7, 0.), (0.7, 0.), (1.6, 18. - dy), (-1.6, 18. - dy)], blade);
+                for k in 0..3 {
+                    let (s, c) = (std::f32::consts::TAU * (k as f32 / 3. + dx * 0.006)).sin_cos();
+                    ui.p.polygon(o, &[(0., 0.), (s * h, -c * h), (s * h * 0.42 + c * 2., -c * h * 0.42 + s * 2.)], blade);
+                }
+                ui.p.circle(o.0, o.1, 2., blade);
+                ui.p.circle(o.0, o.1, 1., Color::WHITE);
+            }
+            ui.p.polygon((x, y), &[(0., 19.), (31., 13.), (65., 17.), (83., 12.), (106., 18.), (106., 21.), (0., 21.)], ui.ink(Tone::Mint));
+        }
         let ring = r.cut_left(44.0);
-        let col = if b.percent <= 15 && !b.plugged { c.bad } else { c.good };
+        let col = if b.percent <= 15 && !b.plugged { c.bad } else { ui.ink(Tone::Mint) };
+        ui.p.icon(if b.plugged { g::POWER } else { g::LEAF }, ring, 15., col);
         ui.p.ring(ring.cx(), ring.cy(), 18.0, 4.5, b.percent as f32 / 100.0, col, c.track);
         r.cut_left(12.0);
         ui.text(&smooth_core::i18n::percent(b.percent), rect(r.x, r.cy() - 21.0, r.w, 22.0), 17.0, 600, c.text);
@@ -777,7 +905,7 @@ fn power(ui: &mut Ui, mut a: Rect) {
         ui.segments(a.cut_top(40.0), &items);
         a.cut_top(12.0);
     }
-    ui.text(tr("Plan"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
+    ui.text(if st.plans.is_empty() { tr("Not available") } else { tr("Plan") }, a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
     let footer = a.cut_bottom(36.);
     a.cut_bottom(8.);
     if !st.plans.is_empty() {
@@ -788,7 +916,7 @@ fn power(ui: &mut Ui, mut a: Rect) {
 
 fn choice(ui: &mut Ui, r: Rect, label: &str, on: bool, act: Act) {
     let c = ui.c;
-    ui.p.fill(r, 12.0, if on { c.accent.alpha(0.22) } else { c.card });
+    ui.slab(r, 12.0, if on { c.accent.alpha(0.18) } else { c.card });
     let mut a = r.inset(14.0, 0.0);
     if on {
         ui.p.icon(g::CHECK, a.cut_right(20.0), 13.0, c.accent);
@@ -807,7 +935,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 let key = st.tray[i].pin_key.clone();
                 let label = tray_label(st, i);
                 let on = st.cfg.bar.tray_pins.contains(&key);
-                ui.p.fill(r, 13.0, c.card);
+                ui.slab(r, 13., if on { c.accent.alpha(0.13) } else { c.card });
                 let mut target = r;
                 let pin = target.cut_right(65.0);
                 ui.toggle(pin, 12.0, 13.0, on, &label, toggle_pin(key));
@@ -817,72 +945,15 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 let spot = ui.spot(target, &label, 12.0, Act::Tray(i));
                 spot.alt = Act::TrayMenu(i);
                 let mut row = r.inset(12.0, 0.0);
-                ui.picture(&IconRef::App(format!("tray:{i}")), row.cut_left(22.0).center(16.0, 16.0));
+                ui.picture(&IconRef::App(format!("tray:{i}")), row.cut_left(26.).center(20., 20.));
                 row.cut_left(10.0);
-                row.cut_right(54.0);
+                row.cut_right(58.0);
                 ui.text(&label, row, 13.0, 500, c.text);
             }
         }
-        Quick::Wifi => {
-            for w in &st.net.networks {
-                let r = a.cut_top(48.0).inset(0.0, 2.0);
-                let ask = w.secure && !w.known;
-                ui.spot(r, &w.ssid, 12.0, if w.connected { Act::Disconnect } else { Act::Connect(w.ssid.clone(), ask) }).role = Role::Radio(w.connected);
-                let mut r = r.inset(12.0, 0.0);
-                ui.p.icon(g::WIFI[(w.signal as usize / 25).clamp(1, 4)], r.cut_left(20.0), 16.0, if w.connected { c.accent } else { c.text });
-                r.cut_left(12.0);
-                if w.secure {
-                    ui.p.icon(g::LOCK, r.cut_right(18.0), 11.0, c.faint);
-                }
-                if w.connected {
-                    ui.text(&w.ssid, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 600, c.text);
-                    ui.text(tr("Connected"), rect(r.x, r.y + 22.0, r.w, 16.0), 11.5, 400, c.dim);
-                } else if st.net.failed.as_deref() == Some(&w.ssid) {
-                    ui.text(&w.ssid, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 400, c.text);
-                    ui.text(tr("Could not connect"), rect(r.x, r.y + 22.0, r.w, 16.0), 11.5, 400, c.warn);
-                } else {
-                    ui.text(&w.ssid, r, 13.0, 400, c.text);
-                }
-                if st.wifi_ask.as_deref() == Some(&w.ssid) {
-                    let mut f = a.cut_top(46.0).inset(0.0, 4.0);
-                    ui.button(f.cut_right(90.0), None, tr("Connect"), Kind::Primary, Act::Submit(Field::WifiPassword));
-                    f.cut_right(8.0);
-                    ui.field(f, Field::WifiPassword, tr("Password"), Some(g::KEY), 13.0);
-                }
-            }
-        }
-        Quick::Bluetooth => {
-            for d in &st.net.devices {
-                let row = a.cut_top(48.0).inset(0., 2.);
-                let mut r = row.inset(12., 0.);
-                let menu = Control::Device(d.clone()).menu();
-                let s = ui.spot(row, &d.name, 12., menu.clone());
-                s.alt = d.container.map_or(menu, Act::DeviceOptions);
-                s.detail = if d.connected { tr("Connected") } else { tr("Paired") }.into();
-                s.tip = Some(if d.container.is_some() { "单击查看设备选项 · 右键查看 Windows 可用操作" } else { "设备选项与 Windows 蓝牙设置" }.into());
-                ui.p.icon(g::MORE, r.cut_right(20.), 16., c.dim);
-                r.cut_right(8.);
-                ui.p.icon(g::BLUETOOTH, r.cut_left(20.0), 15.0, if d.connected { c.accent } else { c.dim });
-                r.cut_left(12.0);
-                if let Some(b) = d.battery {
-                    ui.right(&smooth_core::i18n::percent(b), r.cut_right(44.0), 12.5, 600, c.dim);
-                    r.cut_right(5.);
-                }
-                ui.text(&d.name, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 600, c.text);
-                ui.text(if d.connected { tr("Connected") } else { tr("Paired") }, rect(r.x, r.y + 22.0, r.w, 16.0), 11.5, 400, c.dim);
-            }
-        }
-        Quick::Sound => {
-            ui.text(tr("Play through"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
-            for d in &st.sound.devices {
-                let r = a.cut_top(44.0).inset(0.0, 2.0);
-                choice(ui, r, &d.name, d.id == st.sound.device, Act::Output(d.id.clone()));
-            }
-            a.cut_top(12.0);
-            ui.text(tr("Apps"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
-            a.cut_top(4.0);
-            sessions(ui, a);
-        }
+        Quick::Wifi => wifi_rows(ui, a),
+        Quick::Bluetooth => bluetooth_rows(ui, a),
+        Quick::Sound => sound_rows(ui, a),
         Quick::Power => {
             for p in &st.plans {
                 let r = a.cut_top(42.).inset(0., 2.);
@@ -894,45 +965,273 @@ pub fn body(ui: &mut Ui, q: Quick) {
     }
 }
 
+fn charge(ui: &Ui, mut r: Rect, level: u8) {
+    let ink = ui.ink(if level <= 15 {
+        Tone::Rose
+    } else if level <= 30 {
+        Tone::Amber
+    } else {
+        Tone::Mint
+    });
+    let cell = r.cut_left(26.).center(21., 11.);
+    ui.p.stroke(cell, 3., 1., ink);
+    ui.p.fill(rect(cell.right() + 1.4, cell.cy() - 2., 1.8, 4.), 0.9, ink);
+    let mut inner = cell.inset(2., 2.);
+    inner.w *= level.min(100) as f32 / 100.;
+    if inner.w > 0. {
+        ui.p.fill(inner, 1.5, ink);
+    }
+    ui.center(&smooth_core::i18n::percent(level), r, 12., 600, ink);
+}
+
+const AUDIO_TOP: f32 = 114.;
+const OUTPUT: f32 = 50.;
+const APP_HEAD: f32 = 48.;
+
+fn sound_content(st: &State) -> f32 {
+    30. + st.sound.devices.len() as f32 * OUTPUT + APP_HEAD + session_height(st)
+}
+
+// Artwork follows the selected output, never samples or simulates live audio.
+fn audio_art(ui: &Ui, r: Rect, phones: bool, quiet: bool) {
+    let (x, y) = r.center_point();
+    let ink = if quiet { ui.c.dim } else { ui.ink(Tone::Ocean) };
+    let sea = if quiet { ui.c.faint } else { ui.ink(Tone::Mint) };
+    let dark = ink.mix(rgb(0x102555), 0.69);
+    let light = sea.mix(Color::WHITE, 0.63);
+    let base = sea.mix(rgb(0x286cd8), 0.48);
+    ui.p.circle(x, y, 30., sea.alpha(0.12));
+    for side in [-1., 1.] {
+        for (n, h) in [8., 17., 26., 12., 5.].into_iter().enumerate() {
+            let h = if quiet { 3. } else { h };
+            ui.p.fill(rect(x + side * (30. + 5. * n as f32) - 1.4, y - h / 2., 2.8, h), 1.4, base.alpha(0.65));
+        }
+    }
+    if phones {
+        ui.p.arc(x, y, 20., 5.8, -0.29, 0.29, dark);
+        ui.p.arc(x, y - 1., 20., 3.2, -0.26, 0.26, base);
+        ui.p.arc(x, y - 2., 20., 1.2, -0.155, 0.077, light);
+        for k in [-1., 1.] {
+            let cup = rect(x + k * 18. - 6.5, y + 0.5, 13., 21.);
+            ui.p.fill(cup.offset(0., 1.), 6., dark);
+            ui.p.fill_gradient(cup.inset(0.6, 0.6), 5.5, &[(0., light), (0.4, base), (1., dark)], false);
+            ui.p.fill(rect(x + k * 13. - 2.7, y + 1., 5.4, 20.), 2.7, dark);
+            ui.p.fill(rect(x + k * 21. - 1., y + 5., 2., 8.), 1., light.alpha(0.7));
+        }
+    } else {
+        for k in [-1., 1.] {
+            let b = rect(x + k * 13. - 11., y - 20., 22., 41.);
+            ui.p.fill(b.offset(0., 1.5), 5., dark);
+            ui.p.fill_gradient(b, 5., &[(0., light), (0.44, base), (1., ink)], false);
+            for (dy, radius) in [(-10., 4.5), (7., 8.)] {
+                ui.p.circle(b.cx(), y + dy, radius, dark);
+                ui.p.arc(b.cx(), y + dy, radius - 1.4, 0.9, 0., 1., light.alpha(0.65));
+                ui.p.circle(b.cx(), y + dy, radius * 0.39, base);
+            }
+        }
+    }
+}
+
+fn sound(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let s = &st.sound;
+    if s.device.is_empty() && s.devices.is_empty() {
+        head(ui, &mut a, tr("Sound"), None);
+        let button = a.cut_bottom(36.);
+        ui.empty(a, g::SPEAKER, tr("No output"), "");
+        ui.button(button, Some(g::SETTINGS), tr("Windows settings"), Kind::Normal, Act::Url("ms-settings:sound".into()));
+        return;
+    }
+    let mut row = a.cut_top(48.);
+    let settings = row.cut_right(34.).cut_top(34.);
+    head(ui, &mut row, tr("Sound"), None);
+    ui.icon_button(settings, g::SETTINGS, tr("Windows settings"), Act::Url("ms-settings:sound".into())).tip = Some(tr("Sound").into());
+    let art = ui.styled() && ui.translucent() && a.h >= 190. && a.w >= 300.;
+    let mut b = a.cut_top(if art { AUDIO_TOP } else { 84. }).inset(0., 4.);
+    let ink = ui.ink(if s.muted { Tone::Rose } else { Tone::Ocean });
+    ui.slab(b, 18., c.card);
+    if art {
+        ui.p.fill_gradient(b, 18., &[(0., ink.alpha(0.06)), (0.62, ink.alpha(0.13)), (1., ui.ink(Tone::Mint).alpha(0.23))], true);
+    }
+    let out = s.devices.iter().find(|d| d.id == s.device);
+    b = b.inset(12., 5.);
+    if s.device.is_empty() {
+        ui.center(tr("No output"), b, 14., 600, c.dim);
+    } else {
+        let mut controls = b.cut_bottom(32.);
+        if art {
+            audio_art(ui, b.cut_right(112.), out.is_some_and(|d| d.headphones), s.muted);
+        }
+        let name = out.map_or(tr("Volume"), |d| d.name.as_str());
+        let value = percent(s.volume);
+        if art {
+            ui.text(name, b.cut_top(26.).inset(3., 0.), 13., 600, c.text);
+            let mut label = b.inset(2., 0.);
+            let w = ui.p.measure(&value, 29., 700) + 9.;
+            ui.text(&value, label.cut_left(w), 29., 700, ink);
+            ui.text(if s.muted { tr("Muted") } else { tr("Volume") }, label, 12., 600, c.dim);
+        } else {
+            ui.right(&value, b.cut_right(58.), 14., 650, c.text);
+            ui.text(name, b.inset(4., 0.), 13., 600, c.text);
+        }
+        let mute = controls.cut_left(34.);
+        ui.p.fill(mute, 11., ink.alpha(0.14));
+        ui.p.icon(volume_glyph(st), mute, 17., ink);
+        let action = if s.muted { tr("Unmute") } else { tr("Mute") };
+        let hit = ui.spot(mute, action, 11., Act::Mute);
+        hit.role = Role::Toggle(s.muted);
+        hit.tip = Some(action.into());
+        hit.detail = name.into();
+        volume_track(ui, controls, s.volume, s.muted, tr("Volume"), Slide::Volume);
+    }
+    ui.out.body = Some((a, sound_content(st)));
+}
+
+// The same mathematical track is used for the thumb and the pointer, including both end stops.
+fn volume_track(ui: &mut Ui, r: Rect, value: f32, muted: bool, name: &str, slide: Slide) {
+    let v = value.clamp(0., 1.);
+    let rail = drag_track(r, true);
+    let track = rail.center(rail.w, if r.h >= 32. { 7. } else { 5. });
+    let ink = if muted { ui.c.dim } else { ui.c.accent };
+    let x = track.x + track.w * v;
+    ui.p.fill(track, track.h / 2., ui.c.track);
+    if v > 0. {
+        let fill = rect(track.x, track.y, x - track.x, track.h);
+        if !muted && ui.styled() && ui.translucent() {
+            ui.p.fill_gradient(fill, fill.h / 2., &[(0., ink.mix(rgb(0x22c7bb), 0.65)), (1., ink)], true);
+        } else {
+            ui.p.fill(fill, fill.h / 2., ink);
+        }
+    }
+    ui.p.circle(x, r.cy() + 1., 8.5, Color::BLACK.alpha(0.16));
+    ui.p.circle(x, r.cy(), 8., Color::WHITE);
+    ui.p.circle(x, r.cy(), 5., ink);
+    let s = ui.spot(r, name, 0., Act::Slide(slide));
+    s.role = Role::Slider;
+    s.glow = None;
+    s.value = v;
+    if muted {
+        s.detail = tr("Muted").into();
+    }
+}
+
+fn sound_rows(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    ui.text(tr("Play through"), a.cut_top(30.).inset(4., 0.), 12.5, 600, c.dim);
+    for d in &st.sound.devices {
+        let r = a.cut_top(OUTPUT).inset(0., 2.);
+        let chosen = d.id == st.sound.device;
+        let ink = ui.ink(if d.headphones { Tone::Iris } else { Tone::Ocean });
+        ui.slab(r, 14., if chosen { ink.alpha(0.14) } else { c.card });
+        let mut row = r.inset(10., 0.);
+        let glyph = if d.headphones { g::HEADPHONES } else { g::SPEAKER };
+        let icon = row.cut_left(30.).center(30., 30.);
+        ui.p.fill(icon, 10., ink.alpha(0.12));
+        ui.p.icon(glyph, icon, 16., ink);
+        row.cut_left(10.);
+        if chosen {
+            let mark = row.cut_right(24.);
+            ui.p.circle(mark.cx(), mark.cy(), 9., ink);
+            ui.p.icon(g::CHECK, mark, 10., if c.dark { rgb(0x132033) } else { Color::WHITE });
+        }
+        let level = d.container.and_then(|id| st.net.devices.iter().find(|b| b.connected && b.container == Some(id))).and_then(|b| b.battery);
+        if let Some(level) = level {
+            charge(ui, row.cut_right(74.), level);
+        }
+        ui.text(&d.name, row, 13., if chosen { 650 } else { 500 }, c.text);
+        let spot = ui.spot(r, &d.name, 14., Act::Output(d.id.clone()));
+        spot.role = Role::Radio(chosen);
+        spot.tip = Some(d.name.clone());
+        if let Some(level) = level {
+            spot.detail = smooth_core::i18n::percent(level);
+        }
+    }
+    let mut h = a.cut_top(APP_HEAD).inset(3., 7.);
+    let count = st.sound.sessions.iter().filter(|s| s.playing).count();
+    let select = h.cut_right((h.w * 0.56).min(180.));
+    ui.text(tr("Volume mixer"), h.inset(3., 0.), 12.5, 600, c.dim);
+    ui.p.fill(select, 12., c.well);
+    for (i, r) in select.inset(3., 3.).columns(2, 2.).into_iter().enumerate() {
+        let active = i == 1;
+        let chosen = active == st.active_audio;
+        let label = if active { format!("{} {count}", tr("Active")) } else { tr("All").to_string() };
+        if chosen {
+            ui.slab(r, 9., c.card);
+        }
+        ui.center(&label, r.inset(3., 0.), 12., if chosen { 650 } else { 400 }, if chosen { c.text } else { c.dim });
+        if !chosen {
+            ui.spot(r, &label, 9., Act::ActiveAudio).role = Role::Radio(false);
+        }
+    }
+    sessions(ui, a);
+}
+
 fn session_height(st: &State) -> f32 {
-    st.sound.sessions.len().max(1) as f32 * 56.0
+    let count = if st.active_audio { st.sound.sessions.iter().filter(|s| s.playing).count() } else { st.sound.sessions.len() };
+    count.max(1) as f32 * 56.0
 }
 
 fn sessions(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    if st.sound.sessions.is_empty() {
-        ui.text(tr("Nothing is playing"), a.cut_top(40.0).inset(4.0, 0.0), 13.0, 400, c.faint);
+    let mut items = st.sound.sessions.iter().filter(|s| !st.active_audio || s.playing).peekable();
+    if items.peek().is_none() {
+        ui.center(tr("Nothing is playing"), a.cut_top(52.), 13., 400, c.dim);
     }
-    for s in &st.sound.sessions {
-        let mut r = a.cut_top(56.0).inset(4.0, 2.0);
-        let name = if s.exe.is_empty() { tr("System sounds").to_string() } else { st.app_name(&s.exe) };
-        let i = r.cut_left(32.0).center(30.0, 30.0);
-        if s.exe.is_empty() {
-            ui.p.icon(g::SPEAKER, i, 18.0, c.dim);
-        } else {
-            ui.picture(&IconRef::App(s.exe.clone()), i);
+    for s in items {
+        let r = a.cut_top(56.).inset(0., 2.);
+        if ui.styled() {
+            ui.slab(r, 14., c.card);
         }
-        ui.spot(i, &format!("{} {name}", if s.muted { tr("Unmute") } else { tr("Mute") }), 9.0, Act::MuteApp(s.exe.clone(), !s.muted)).role = Role::Toggle(s.muted);
-        r.cut_left(12.0);
-        let mut top = r.cut_top(24.0);
-        ui.right(&if s.muted { tr("Muted").to_string() } else { percent(s.volume) }, top.cut_right(64.0), 11.5, 400, c.dim);
-        ui.text(&name, top, 12.5, 600, c.text);
-        let line = r.cut_top(18.0);
-        let v = if s.muted { 0.0 } else { s.volume };
-        let b = rect(line.x, line.cy() - 3.0, line.w, 6.0);
-        ui.p.fill(b, 3.0, c.track);
-        ui.p.fill(rect(b.x, b.y, (b.w * v).max(6.0), 6.0), 3.0, c.accent);
-        ui.p.circle(b.x + 6.0 + (b.w - 12.0) * v, b.cy(), 7.0, c.accent.mix(c.text, 0.35));
-        let s = ui.spot(line, &name, 0.0, Act::Slide(Slide::App(s.exe.clone())));
-        s.role = Role::Slider;
-        s.glow = None;
-        s.value = v;
+        let mut row = r.inset(9., 0.);
+        let name = if s.exe.is_empty() { tr("System sounds").to_string() } else { st.app_name(&s.exe) };
+        let i = row.cut_left(34.).center(34., 34.);
+        if s.exe.is_empty() {
+            ui.p.icon(g::SPEAKER, i, 19., c.dim);
+        } else {
+            ui.picture(&IconRef::App(s.exe.clone()), i.center(26., 26.));
+        }
+        let toggle = row.cut_right(32.).center(32., 32.);
+        let ink = if s.muted {
+            ui.ink(Tone::Rose)
+        } else if s.playing {
+            ui.ink(Tone::Mint)
+        } else {
+            c.dim
+        };
+        ui.p.fill(toggle, 11., ink.alpha(0.11));
+        ui.p.icon(if s.muted { g::MUTE } else { g::VOLUME[2] }, toggle, 16., ink);
+        let action = format!("{} {name}", if s.muted { tr("Unmute") } else { tr("Mute") });
+        let hit = ui.spot(toggle, &action, 11., Act::MuteApp(s.exe.clone(), !s.muted));
+        hit.role = Role::Toggle(s.muted);
+        hit.tip = Some(action);
+        if s.playing {
+            ui.p.circle(i.right() - 3., i.bottom() - 4., 5., c.card);
+            ui.p.circle(i.right() - 3., i.bottom() - 4., 3.4, ink);
+        }
+        let mut label = row.cut_top(24.).inset(13., 0.);
+        let value = if s.muted { format!("{} · {}", tr("Muted"), percent(s.volume)) } else { percent(s.volume) };
+        ui.right(&value, label.cut_right((ui.p.measure(&value, 11.5, 600) + 4.).min(label.w * 0.53)), 11.5, 600, if s.muted { ink } else { c.dim });
+        ui.text(&name, label, 12.5, 600, c.text);
+        volume_track(ui, row, s.volume, s.muted, &name, Slide::App(s.exe.clone()));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn active_filter_only_reserves_visible_rows() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        let item = |playing| smooth_platform::audio::Session { exe: String::new(), volume: 0.25, muted: true, playing };
+        st.sound.sessions = vec![item(false), item(true), item(false)];
+        assert_eq!(session_height(&st), 168.);
+        st.active_audio = true;
+        assert_eq!(session_height(&st), 56.);
+        st.sound.sessions.remove(1);
+        assert_eq!(session_height(&st), 56.);
+    }
 
     #[test]
     fn mixer_keeps_volume_and_tray_in_place() {

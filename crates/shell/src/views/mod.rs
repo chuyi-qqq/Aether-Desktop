@@ -6,6 +6,7 @@ mod finish;
 mod forecast;
 pub mod home;
 pub mod menu;
+mod orbit;
 pub mod quick;
 pub mod settings;
 pub mod start;
@@ -59,12 +60,21 @@ pub fn title(st: &State, w: &What) -> String {
         What::Player => "媒体播放".into(),
         What::Focus => "专注与计时".into(),
         What::Todos => tr("To do").into(),
+        What::Orbit(_) => "灵动岛".into(),
         What::CodexDone => "Codex 任务已完成".into(),
         What::Start => tr("Start").into(),
         What::Code => tr("Login code").into(),
         What::Clips => tr("Clipboard").into(),
         What::Shot => tr("Screenshot").into(),
-        What::Quick(_) => tr("Quick settings").into(),
+        What::Quick(q) => tr(match q {
+            Quick::Sound => "Sound",
+            Quick::Wifi => "Wi-Fi",
+            Quick::Bluetooth => "Bluetooth",
+            Quick::Power => "Power",
+            Quick::Tray => "In the background",
+            Quick::Main => "Quick settings",
+        })
+        .into(),
         What::Weather => tr("Weather").into(),
         What::Windows(id) => st.app_name(id),
         What::Carried(w) => st.wins.iter().find(|x| x.hwnd == *w).map_or(String::new(), |x| x.title.clone()),
@@ -105,7 +115,12 @@ pub fn topics(w: &What) -> u32 {
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Switcher => VIEW | ICONS | EDIT,
-        What::Quick(_) => PLAYBACK | SOUND | NET | POWER | TRAY | APPS | ICONS | VIEW | EDIT | TIMER | MEDIA,
+        What::Quick(Quick::Main) => PLAYBACK | SOUND | NET | POWER | TRAY | APPS | ICONS | VIEW | PRIVACY | TIMER | MEDIA,
+        What::Quick(Quick::Sound) => SOUND | NET | ICONS | APPS | VIEW,
+        What::Quick(Quick::Bluetooth) => NET | SOUND | VIEW,
+        What::Quick(Quick::Wifi) => NET | EDIT | VIEW,
+        What::Quick(Quick::Tray) => TRAY | APPS | ICONS | VIEW,
+        What::Quick(Quick::Power) => POWER | VIEW,
         What::Weather => WEATHER,
         What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA,
         What::Carried(_) => APPS | ICONS,
@@ -115,6 +130,7 @@ pub fn topics(w: &What) -> u32 {
         What::Menu(Menu::Tray(..) | Menu::Confirm(Confirm::TrayProcess(..))) => VIEW | TRAY,
         What::Menu(Menu::Input) => VIEW | INPUT,
         What::Menu(_) => VIEW,
+        What::Orbit(open) => MEDIA | PILL | TIMER | COUNTDOWN | SOUND | CLOCK | ICONS | VIEW | LISTS | if *open { PLAYBACK } else { 0 },
         What::Tip(_) | What::CodexDone => 0,
         What::Settings(Page::GameList) => VIEW | EDIT | APPS,
         What::Settings(Page::Home) => VIEW | EDIT | ICONS | MEDIA,
@@ -163,6 +179,7 @@ pub fn key(st: &State, w: &What) -> Key {
             },
             String::new(),
         ),
+        What::Orbit(open) => (orbit::key(st, *open), String::new()),
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
         What::Todos => ("todos".into(), st.pending_only.to_string()),
@@ -180,6 +197,7 @@ pub fn key(st: &State, w: &What) -> Key {
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
         What::Island(i) => bar::size(st, sh, ctx, *i),
+        What::Orbit(open) => orbit::size(st, *open, ctx.w),
         What::CodexDone => (198.0, 38.0),
         What::Home => home::size(st, ctx),
         What::Calendar => home::calendar_size(st, ctx),
@@ -219,7 +237,8 @@ pub fn radius(w: &What, h: f32) -> f32 {
         What::Menu(_) => 18.0,
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
-        What::CodexDone => h / 2.0,
+        What::Orbit(true) => 32.,
+        What::CodexDone | What::Orbit(false) => h / 2.0,
         What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
         _ => 28.0,
     }
@@ -229,6 +248,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
     finish::glow(ui, w);
     match w {
         What::Island(i) => bar::draw(ui, *i),
+        What::Orbit(open) => orbit::draw(ui, *open),
         What::CodexDone => bar::completion(ui),
         What::Home => home::draw(ui),
         What::Calendar => home::draw_calendar(ui),
@@ -288,6 +308,17 @@ pub fn body(ui: &mut Ui, w: &What) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn device_pages_skip_unrelated_updates() {
+        use topic::*;
+        for q in [Quick::Power, Quick::Tray, Quick::Wifi, Quick::Bluetooth, Quick::Sound] {
+            assert_eq!(topics(&What::Quick(q)) & (PLAYBACK | TIMER | MEDIA), 0);
+        }
+        assert_ne!(topics(&What::Quick(Quick::Main)) & PRIVACY, 0);
+        assert_eq!(topics(&What::Quick(Quick::Power)) & SOUND, 0);
+        assert_eq!(topics(&What::Quick(Quick::Wifi)) & EDIT, EDIT);
+        assert_eq!(topics(&What::Quick(Quick::Sound)) & (SOUND | NET), SOUND | NET);
+    }
     #[test]
     fn dock_panels_do_not_refresh_for_unrelated_content() {
         use topic::*;

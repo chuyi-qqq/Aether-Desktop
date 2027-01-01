@@ -180,6 +180,11 @@ fn panels(query: &str) -> Vec<Hit> {
         (tr("Quick settings"), "quick control center 控制中心 快捷设置 kz", g::SETTINGS, What::Quick(Quick::Main)),
         (tr("Home"), "home 主页 暂存区 zhuye zy", g::HOME, What::Home),
         (tr("Settings"), "settings theme 设置 桌面美化 shezhi sz", g::BRUSH, What::Settings(Page::Desktop)),
+        (tr("Sound"), "sound volume mixer audio 声音 音量 混音器 耳机 扬声器 shengyin sy", g::SPEAKER, What::Quick(Quick::Sound)),
+        (tr("Wi-Fi"), "wifi wi-fi wireless 无线 网络 wlan wifi", g::WIFI[4], What::Quick(Quick::Wifi)),
+        (tr("Bluetooth"), "bluetooth bt 蓝牙 lanya ly", g::BLUETOOTH, What::Quick(Quick::Bluetooth)),
+        (tr("Power"), "power battery 电源 电池 dianyuan dy", g::POWER, What::Quick(Quick::Power)),
+        (tr("In the background"), "tray background 托盘 后台 图标 tuopan tp", g::UP, What::Quick(Quick::Tray)),
     ];
     let lower = query.to_lowercase();
     let chinese = smooth_core::i18n::tag().starts_with("zh");
@@ -337,11 +342,14 @@ mod tests {
             assert_eq!(
                 hits.len(),
                 match q {
-                    ">" => 9,
+                    ">" => 14,
                     ">shutdown" | ">2+2" => 0,
                     _ => 1,
                 }
             );
+        }
+        for (q, k) in [(">sy", Quick::Sound), ("＞混音器", Quick::Sound), (">wifi", Quick::Wifi), (">ly", Quick::Bluetooth), (">dy", Quick::Power), (">tp", Quick::Tray)] {
+            assert!(matches!(results(&st,q)[0].act, Act::Open(What::Quick(panel)) if panel==k), "{q}");
         }
         assert!(matches!(results(&st, ">sz")[0].act, Act::Open(What::Settings(Page::Desktop))));
         assert!(matches!(results(&st, ">zz")[0].act, Act::Open(What::Focus)));

@@ -1,6 +1,17 @@
 # Aether Desktop · 来源与致谢
 
-Aether Desktop 0.5.0-preview.11 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
+Aether Desktop 0.5.0-preview.13 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
+
+## preview.13 的设计与平台参考
+
+- [TheBoredTeam / Boring Notch](https://github.com/TheBoredTeam/boring.notch/blob/b7611bbf32c627a3427408fc142486900d71a23f/boringNotch/components/Notch/NotchHomeView.swift) 为收起与展开之间的封面连续性、频谱及播放器层级提供参考。感谢 [N3uralCreativity / WinNotch](https://github.com/N3uralCreativity/WinNotch) 和 [Sala-Lander / DynamicWinNotch](https://github.com/Sala-Lander/DynamicWinNotch) 分享 Windows 上的顶部媒体、工具与音量反馈设计。
+- [Microsoft / WinUI Gallery](https://github.com/microsoft/WinUI-Gallery) 和 [Chris Andriessen / TaskbarX](https://github.com/ChrisAnd1998/TaskbarX) 为交互动效参考。Windows 设置按钮使用微软的[设置 URI](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings)。
+
+本次参考项目未引入源代码、二进制、图像或字体。Aether 在原有 Rust 合成层中实现这些交互。示例封面为程序绘制。
+
+## preview.12 的设备面板参考
+
+感谢 [File-New-Project / EarTrumpet](https://github.com/File-New-Project/EarTrumpet) 对分应用音量和输出设备的设计、[emoacht / Wifinian](https://github.com/emoacht/Wifinian) 对 Wi-Fi 信号强度和连接操作的展示、[JPITSG / BluetoothBatteryMonitor](https://github.com/JPITSG/BluetoothBatteryMonitor) 与 [MunusModulus / BTBatteryView](https://github.com/MunusModulus/BTBatteryView) 对蓝牙电量可视化的探索。沿用 Aether 原有的 Windows 数据接口。设备插图、交互和布局均在现有 Rust 代码中独立实现，未复制上述项目的代码、素材和依赖。
 
 ## preview.11 的交互参考
 

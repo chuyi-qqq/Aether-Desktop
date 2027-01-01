@@ -1,4 +1,4 @@
-// Modified by Aether Desktop contributors on 2026-12-31, based on Smooth 0.6.0.
+// Modified by Aether Desktop contributors on 2027-01-01, based on Smooth 0.6.0.
 //! One screen: its two windows, the islands and whatever is open above them.
 use crate::clips::Flight;
 use crate::layout;
@@ -129,6 +129,7 @@ pub enum Slot {
     Menu,
     Sheet,
     Pop,
+    Orbit,
     Bar(Island),
 }
 
@@ -157,6 +158,7 @@ pub struct Overlay {
     pub bar: Vec<(Island, Surface)>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
+    orbit: Option<Surface>,
     pop: Option<Surface>,
     sheet: Option<Surface>,
     menu: Option<Surface>,
@@ -227,6 +229,7 @@ impl Overlay {
             strip_at: None,
             bar: vec![],
             carriers: vec![],
+            orbit: None,
             pop: None,
             sheet: None,
             menu: None,
@@ -279,7 +282,7 @@ impl Overlay {
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
+        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.orbit, &mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             s.redo(&cx, &self.style)?;
         }
         self.target = None;
@@ -426,6 +429,16 @@ impl Overlay {
             match &p.what {
                 What::Settings(_) => layout::sheet(cx.ctx, s, shown.sheet_drag.or(st.cfg.panel_at)),
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
+                What::Orbit(_) => {
+                    let y = if st.cfg.bar.dual() {
+                        layout::TOP_STRIP + 6.
+                    } else if st.cfg.bar.edge == Edge::Top {
+                        layout::strip(st) + 6.
+                    } else {
+                        8.
+                    };
+                    rect(((cx.ctx.w - s.0) / 2.).round(), y, s.0, s.1)
+                }
                 What::CodexDone => layout::notice(st, cx.ctx, p.from, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
@@ -447,7 +460,34 @@ impl Overlay {
             let from = places.iter().find(|(i, _)| *i == Island::Apps)?.1;
             done.then_some(Panel { what: What::CodexDone, monitor: self.m.id, from })
         });
-        let slots = [(&mut self.pop, pop, pop_edge), (&mut self.sheet, floating(&panel, true), (0.5, 0.5)), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip, edge)];
+        let island = (self.m.primary
+            && st.cfg.general.orbit
+            && !self.kept_off
+            && !st.background_game
+            && panel.is_none()
+            && menu.is_none()
+            && shown.cargo.is_none()
+            && shown.picker.is_none()
+            && cx.ctx.w >= 328.)
+            .then_some(Panel { what: What::Orbit(st.orbit_open), monitor: self.m.id, from: rect(cx.ctx.w / 2., 0., 0., 0.) });
+        if self.side == Side::Gone && !self.suspended {
+            if island.is_some() && self.orbit.is_none() {
+                self.hide_at = None;
+                win::visible(self.show, true);
+                win::raise(self.show);
+                win::raise(self.input);
+            }
+            if island.is_none() && self.orbit.is_some() {
+                self.hide_at = Some(Instant::now() + motion.dismiss());
+            }
+        }
+        let slots = [
+            (&mut self.orbit, island, (0.5, 0.)),
+            (&mut self.pop, pop, pop_edge),
+            (&mut self.sheet, floating(&panel, true), (0.5, 0.5)),
+            (&mut self.menu, menu, (0.0, 0.0)),
+            (&mut self.tip, tip, edge),
+        ];
         for (slot, want, anchor) in slots {
             match (slot.as_mut(), want) {
                 (Some(s), Some(p)) => {
@@ -455,7 +495,13 @@ impl Overlay {
                     let jump = (matches!(p.what, What::Menu(_) | What::Quick(Quick::Main)) && s.what != p.what) || (matches!(p.what, What::Settings(_)) && shown.sheet_drag.is_some());
                     // From one app to the next the pointer is waiting for the pictures.
                     let quick = s.what == p.what || matches!((&s.what, &p.what), (What::Windows(_), What::Windows(_)));
-                    s.update(&cx, &p.what, r, dirty, if jump { None } else { motion.follow().filter(|_| quick).or(motion.panel()) })?;
+                    let ease = match p.what {
+                        What::Orbit(false) if s.what != p.what => motion.retreat(),
+                        What::Orbit(true) if s.what != p.what => motion.panel(),
+                        _ if jump => None,
+                        _ => motion.follow().filter(|_| quick).or(motion.panel()),
+                    };
+                    s.update(&cx, &p.what, r, dirty, ease)?;
                 }
                 (None, Some(p)) => {
                     let r = rect_of(&p);
@@ -652,7 +698,7 @@ impl Overlay {
             let r = px(r, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
         }
-        for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu].into_iter().flatten()) {
+        for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain([&self.orbit, &self.pop, &self.sheet, &self.menu].into_iter().flatten()) {
             let r = px(s.rect, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(&s.what, s.rect.h) * k) as i32));
         }
@@ -690,7 +736,7 @@ impl Overlay {
                 out.push(Slot::Bar(*i));
             }
         }
-        for (slot, s) in [(Slot::Pop, &mut self.pop), (Slot::Sheet, &mut self.sheet), (Slot::Menu, &mut self.menu)] {
+        for (slot, s) in [(Slot::Orbit, &mut self.orbit), (Slot::Pop, &mut self.pop), (Slot::Sheet, &mut self.sheet), (Slot::Menu, &mut self.menu)] {
             if let Some(s) = s {
                 if std::mem::take(&mut s.swapped) {
                     out.push(slot);
@@ -706,6 +752,7 @@ impl Overlay {
         match s {
             Slot::Menu => self.menu.as_ref(),
             Slot::Sheet => self.sheet.as_ref(),
+            Slot::Orbit => self.orbit.as_ref(),
             Slot::Pop => self.pop.as_ref(),
             Slot::Bar(i) => self.bar.iter().find(|b| b.0 == i).map(|b| &b.1),
         }
@@ -716,6 +763,7 @@ impl Overlay {
         let surface = match s {
             Slot::Menu => self.menu.as_mut(),
             Slot::Sheet => self.sheet.as_mut(),
+            Slot::Orbit => self.orbit.as_mut(),
             Slot::Pop => self.pop.as_mut(),
             Slot::Bar(i) => self.bar.iter_mut().find(|b| b.0 == i).map(|b| &mut b.1),
         }?;
@@ -727,7 +775,7 @@ impl Overlay {
             return None;
         }
         // Pointer motion is the hot path. Traverse front to back without building temporary lists.
-        let panels = [(Slot::Menu, &self.menu), (Slot::Sheet, &self.sheet), (Slot::Pop, &self.pop)].into_iter().filter_map(|(slot, s)| Some((slot, s.as_ref()?)));
+        let panels = [(Slot::Menu, &self.menu), (Slot::Sheet, &self.sheet), (Slot::Pop, &self.pop), (Slot::Orbit, &self.orbit)].into_iter().filter_map(|(slot, s)| Some((slot, s.as_ref()?)));
         let layer = |open: bool| self.bar.iter().filter(move |(i, s)| self.side.shows(*i) && matches!(s.what, What::Island(_)) != open).map(|(i, s)| (Slot::Bar(*i), s));
         panels.chain(layer(true)).chain(layer(false)).find_map(|(s, f)| {
             let below = || {
@@ -763,12 +811,15 @@ impl Overlay {
     }
 
     pub fn levels(&self, v: &[f32; 5], time: Duration) {
+        if let Some(s) = &self.orbit {
+            s.page.levels(v, time);
+        }
         for (_, s) in &self.bar {
             s.page.levels(v, time);
         }
     }
     pub fn has_wave(&self) -> bool {
-        self.bar.iter().any(|b| self.side.shows(b.0) && b.1.page.has_wave())
+        self.orbit.as_ref().is_some_and(|s| s.page.has_wave()) || self.bar.iter().any(|b| self.side.shows(b.0) && b.1.page.has_wave())
     }
 
     /// Send islands over the edge (`false`) or bring them back (`true`), in a wave that starts at
@@ -838,10 +889,12 @@ impl Overlay {
         win::raise(self.input);
     }
     /// Leave the edge to what is full screen: neither the pointer nor clicks end up with us there.
-    pub fn keep_off(&mut self, st: &State, on: bool) {
-        if std::mem::replace(&mut self.kept_off, on) != on {
+    pub fn keep_off(&mut self, st: &State, on: bool) -> bool {
+        let changed = std::mem::replace(&mut self.kept_off, on) != on;
+        if changed {
             self.mask(st);
         }
+        changed
     }
     /// The pointer touches the edge where the bar is hidden: answer at once.
     pub fn touched(&mut self, st: &State, motion: Motion, x: f32) {
@@ -939,13 +992,13 @@ impl Overlay {
             self.thumbs_at = None;
             self.thumbs_for.clear();
             self.magnify(None, Motion { reduced: true, ..Default::default() });
-            for layer in [&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo] {
+            for layer in [&mut self.orbit, &mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo] {
                 if let Some(s) = layer.take() {
                     let _ = self.panels.Children().and_then(|v| v.Remove(&s.glass.root));
                 }
             }
         } else {
-            win::visible(self.show, self.side != Side::Gone);
+            win::visible(self.show, self.side != Side::Gone || self.orbit.is_some());
             win::visible(self.input, true);
         }
     }
@@ -958,7 +1011,7 @@ impl Overlay {
                 next = Some(next.map_or(t, |n| n.min(t)));
             }
         };
-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
+        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.orbit, &mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             soon(s.tick(now));
         }
         self.leaving.retain_mut(|(s, c)| {
@@ -991,7 +1044,9 @@ impl Overlay {
         soon(self.fading_drags.iter().map(|f| f.1).min());
         if self.hide_at.is_some_and(|t| now >= t) {
             self.hide_at = None;
-            win::visible(self.show, false);
+            if self.orbit.is_none() {
+                win::visible(self.show, false);
+            }
         }
         soon(self.hide_at);
         next
@@ -1000,7 +1055,7 @@ impl Overlay {
         if self.suspended {
             return;
         }
-        if self.side != Side::Gone {
+        if self.side != Side::Gone || self.orbit.is_some() {
             win::raise(self.show);
             win::raise(self.input);
         } else if !self.kept_off {
@@ -1165,6 +1220,41 @@ mod tests {
         tray.image = Some(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
         st.cfg.bar.toggle_tray_pin(&tray.pin_key);
         st.tray.push(tray);
+        {
+            let mut player = crate::render::demo(true, None, None);
+            player.main = m.id;
+            player.monitor = m.id;
+            player.cfg.general.orbit = true;
+            player.cfg.home.media = true;
+            player.look.animations = true;
+            player.code = None;
+            player.timer = None;
+            let mut screen = Overlay::new(&gfx, &player, &m)?;
+            screen.restyle(&player, motion, false, None)?;
+            let shown = Shown::default();
+            screen.refresh(&player, motion, &shown, views::topic::ALL)?;
+            let compact = screen.surface(Slot::Orbit).unwrap();
+            assert!(compact.page.has_wave());
+            let width = compact.rect.w;
+            player.orbit_open = true;
+            screen.refresh(&player, Motion::default(), &shown, views::topic::VIEW)?;
+            let deck = screen.surface(Slot::Orbit).unwrap();
+            assert!(deck.rect.w > width);
+            assert!(deck.page.out.spots.iter().any(|s| matches!(s.act, Act::Slide(Slide::Seek))));
+            assert!(deck.page.out.spots.iter().any(|s| matches!(s.act, Act::Media(smooth_platform::media::Cmd::Toggle))));
+            player.orbit_tools = true;
+            screen.refresh(&player, Motion::default(), &shown, views::topic::VIEW)?;
+            let tools = screen.surface(Slot::Orbit).unwrap();
+            assert!(!tools.page.has_wave());
+            assert!(tools.page.out.spots.iter().any(|s| matches!(s.act, Act::Open(What::Todos))));
+            player.orbit_tools = false;
+            player.orbit_open = false;
+            player.track.as_mut().unwrap().playing = false;
+            screen.refresh(&player, Motion::default(), &shown, views::topic::ALL)?;
+            let paused = screen.surface(Slot::Orbit).unwrap();
+            assert_eq!(paused.rect.w, width);
+            assert!(!paused.page.has_wave());
+        }
         for mode in [Desktop::Minimal, Desktop::Dawn, Desktop::Focus, Desktop::Minimal] {
             st.cfg.preset(mode);
             st.cfg.search.all_apps = true;
@@ -1172,6 +1262,30 @@ mod tests {
             let mut screen = Overlay::new(&gfx, &st, &m)?;
             screen.restyle(&st, motion, false, None)?;
             let mut shown = Shown::default();
+            screen.refresh(&st, motion, &shown, views::topic::ALL)?;
+            assert!(screen.surface(Slot::Orbit).is_none());
+            st.cfg.general.orbit = true;
+            screen.refresh(&st, motion, &shown, views::topic::VIEW)?;
+            let compact = screen.surface(Slot::Orbit).unwrap().rect;
+            assert!((compact.cx() - screen.ctx.w / 2.).abs() <= 1.);
+            let (slot, Some(place)) = screen.hit(&st, compact.cx(), compact.cy()).unwrap() else { panic!("missing island") };
+            assert_eq!(slot, Slot::Orbit);
+            assert!(matches!(screen.spot(slot, place).unwrap().0.act, Act::Orbit(true)));
+            assert!(screen.hit(&st, compact.x - 10., compact.cy()).is_none());
+            if st.cfg.bar.dual() {
+                assert!(compact.y >= layout::TOP_STRIP);
+            }
+            st.orbit_open = true;
+            screen.refresh(&st, Motion::default(), &shown, views::topic::VIEW)?;
+            let deck = screen.surface(Slot::Orbit).unwrap();
+            assert_eq!(deck.rect.y, compact.y);
+            assert!(deck.rect.h > compact.h && deck.page.out.spots.iter().any(|s| matches!(s.act, Act::Open(What::Todos))));
+            screen.keep_off(&st, true);
+            screen.refresh(&st, motion, &shown, views::topic::VIEW)?;
+            assert!(screen.surface(Slot::Orbit).is_none());
+            screen.keep_off(&st, false);
+            st.orbit_open = false;
+            st.cfg.general.orbit = false;
             screen.refresh(&st, motion, &shown, views::topic::ALL)?;
             let dock = screen.island(Island::Apps).unwrap();
             let status = screen.island(Island::Status).unwrap();

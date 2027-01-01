@@ -18,7 +18,7 @@ pub const GROUPS: [(&str, char, &[Page]); 7] = [
     ("AI 额度", g::BOLT, &[Page::Ai, Page::Connections]),
     ("游戏与提醒", '\u{E7FC}', &[Page::Games, Page::GameList, Page::Alerts]),
     ("效率工具", g::APPS, &[Page::Home, Page::Search, Page::Feeds]),
-    ("系统设置", g::SETTINGS, &[Page::General, Page::Keys, Page::Privacy, Page::About]),
+    ("应用设置", g::SETTINGS, &[Page::General, Page::Keys, Page::Privacy, Page::About]),
 ];
 
 pub const SHORTCUTS: [(&str, char, Page, &str); 4] = [

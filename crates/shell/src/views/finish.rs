@@ -71,7 +71,7 @@ impl Ui<'_, '_> {
 }
 
 pub(super) fn glow(ui: &Ui, w: &What) {
-    if !ui.styled() || !ui.translucent() || matches!(w, What::Tip(_) | What::Carried(_) | What::Welcome(_) | What::CodexDone) {
+    if !ui.styled() || !ui.translucent() || matches!(w, What::Tip(_) | What::Carried(_) | What::Welcome(_) | What::CodexDone | What::Orbit(_)) {
         return;
     }
     let r = ui.p.area();
