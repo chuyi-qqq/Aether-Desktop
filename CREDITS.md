@@ -1,6 +1,12 @@
 # Aether Desktop · 来源与致谢
 
-Aether Desktop 0.5.0-preview.13 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
+Aether Desktop 0.5.0-preview.14 是 Windows 11 桌面项目 [Smooth](https://github.com/fursonek/smooth) 的独立修改版。感谢 **fursonek 与 Smooth contributors** 开放源码。感谢以下作者分享软件设计与实现思路。本项目独立维护，未获得上游或平台的官方背书。
+
+## preview.14 的开始菜单参考
+
+- [Windows 开始菜单](https://support.microsoft.com/en-au/windows/experience/personalization/customize-the-windows-start-menu) 的分类、列表和记住视图选择。应用信息来自现有的 Windows Shell 枚举。可用时只读本机 Start 的 AllAppCategoryMappings，使用 [Windows 压缩 API](https://learn.microsoft.com/en-us/windows/win32/cmpapi/using-the-compression-api-in-buffer-mode) 解压。这份数据属于系统实现细节，应用会在数据缺失或格式变化时回退。
+- 感谢 [Cairo Desktop](https://github.com/cairoshell/cairoshell) 贡献者分享应用分类管理思路，以及 [Microsoft PowerToys Run](https://github.com/microsoft/PowerToys/blob/main/doc/devdocs/modules/launcher/plugins/program.md) 团队对桌面程序和打包应用索引方式的说明。
+- 本版沿用原生 Rust 绘制和合成，未复制第三方代码或资源，没有随包分发 Windows 分类表。演示图使用示例应用和系统提供的图标。
 
 ## preview.13 的设计与平台参考
 

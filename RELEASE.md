@@ -1,4 +1,34 @@
-# Aether Desktop v0.5.0-preview.13 · 灵动岛、分应用音量与设备面板
+# Aether Desktop v0.5.0-preview.14 · 开始菜单应用库与 Windows 优先分类
+
+[**下载 Windows 11 x64 便携版**](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.14/Aether-Desktop-v0.5.0-preview.14-Windows-x64.zip) · [SHA-256 校验](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.14/SHA256SUMS.txt) · [完整源码](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.14/Aether-Desktop-v0.5.0-preview.14-source.zip) · [English](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.14/README.en.md)
+
+**按 Win 打开开始菜单，同类应用现在收在一个大文件夹里。** 不用记住软件名的第一个字，点「影音播放」「开发工具」或「系统工具」就能看见这一类应用。喜欢按首字母或拼音找应用，可以切到 **A–Z**。下次打开会沿用你的选择。
+
+<img src="https://raw.githubusercontent.com/chuyi-qqq/Aether-Desktop/v0.5.0-preview.14/docs/images/start-0514.png" width="48%" alt="浅色应用库，文件夹显示图标和应用数量"> <img src="https://raw.githubusercontent.com/chuyi-qqq/Aether-Desktop/v0.5.0-preview.14/docs/images/start-folder-0514.png" width="48%" alt="深色模式下展开的系统工具文件夹">
+
+## 应用怎么分类
+
+- **先用 Windows 的分类。** Aether 在后台读取本机开始菜单分类表，用应用标识、包系列和程序路径匹配，再把相近类别合并显示，例如音乐与视频同放在「影音播放」。
+- **缺少分类时再补充。** Windows 版本不同，分类表也可能不同。表不可用或找不到对应项时，Aether 会用本机快捷方式、Steam 标识或应用名称辅助判断。仍无法识别的应用归入「其他应用」。分类过程无需联网。
+- **可以自己改。** 右键应用，选择「移到分类…」。手动选择优先，点菜单第一行可恢复自动分类。第一行显示「Windows」表示来自系统分类表，「自动」表示本地判断。调整只保存在 Aether 内，不移动快捷方式，也不改 Windows 开始菜单。
+
+## 浏览与搜索
+
+- 文件夹显示真实应用图标和数量。固定区默认显示一排，点「更多」展开。最近使用移到分类下方。
+- 在文件夹里直接输入就能搜索全部应用。按 Esc 清空搜索，再按一次返回应用库，保留之前的浏览位置。
+- 用 Tab 移动焦点、Enter 打开、Shift + F10 调出右键菜单。关闭「显示所有应用」时，仍可使用固定区和搜索。
+
+## 升级与试用
+
+**已有用户**请先正常退出旧版，备份整个 `AetherData` 并保留原目录。将 `v0.5.0-preview.14` 解压到旧版本目录旁，再把备份副本放到新版 `体验版\Aether.exe` 旁。正常启动一次，符合条件的开机自启会自动接续。桌面快捷方式请改指新版。旧版曾接管文件夹的用户请先看[升级与恢复](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.14/RECOVERY.md)。
+
+**首次试用**可在 `v0.5.0-preview.14\体验版` 目录打开 PowerShell，运行 `.\Aether.exe --try`，保留系统任务栏和快捷键。正常模式默认隐藏 Windows 任务栏并接管部分按键，可从设置中选择「退出并恢复」。
+
+本版通过 389 项常规测试和 17 项专项检查，离屏检查覆盖 480 个场景。已验证从 preview.13 升级时的设置保留和自启路径迁移，尚未覆盖重启登录及其他 Windows 版本。配图使用演示数据。感谢 Smooth 作者 fursonek、Smooth 贡献者及 Cairo Desktop、Microsoft PowerToys Run 团队。
+
+[使用说明](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.14/PREVIEW.md) · [验证记录](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.14/VALIDATION.md) · [来源与致谢](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.14/CREDITS.md) · [与 preview.13 比较](https://github.com/chuyi-qqq/Aether-Desktop/compare/v0.5.0-preview.13...v0.5.0-preview.14)
+
+# 历史版本 · Aether Desktop v0.5.0-preview.13 · 灵动岛、分应用音量与设备面板
 
 [**下载 Windows 11 x64 便携版**](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.13/Aether-Desktop-v0.5.0-preview.13-Windows-x64.zip) · [SHA-256 校验](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.13/SHA256SUMS.txt) · [完整源码](https://github.com/chuyi-qqq/Aether-Desktop/releases/download/v0.5.0-preview.13/Aether-Desktop-v0.5.0-preview.13-source.zip) · [English](https://github.com/chuyi-qqq/Aether-Desktop/blob/v0.5.0-preview.13/README.en.md)
 

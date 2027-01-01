@@ -1456,8 +1456,8 @@ impl App {
                     }
                     self.dirty |= topic::ICONS;
                 }
-                st.app_groups = crate::views::start::groups(&v);
                 st.apps = v;
+                crate::views::start::regroup(st);
                 self.mend_pins();
                 self.windows();
                 self.refresh_search();
@@ -1469,7 +1469,7 @@ impl App {
             Msg::Uninstalled(_, name, Err(e)) => self.say(&format!("{}: {name}", tr("That did not work")), &e),
             Msg::Uninstalled(id, name, Ok(())) => {
                 st.apps.retain(|a| a.id != id);
-                st.app_groups = crate::views::start::groups(&st.apps);
+                crate::views::start::regroup(st);
                 st.icons.borrow_mut().remove(&id);
                 let start = st.cfg.bar.start_pins.clone().filter(|v| v.contains(&id));
                 let bar = Some(st.pins().to_vec()).filter(|v| v.contains(&id));
@@ -2195,6 +2195,9 @@ impl App {
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
             What::Start => {
+                self.st.folder = None;
+                self.st.more_pins = false;
+                self.st.library_scroll = 0.;
                 self.st.quick_tools = false;
                 self.st.now = util::local_now();
                 self.st.drafts.insert(Field::Search, TextBox::default());
@@ -2694,6 +2697,9 @@ impl App {
             self.st.github.clear();
             self.later(Tick::Github, 0);
         }
+        if was.search.categories != now.search.categories || was.search.alphabetic != now.search.alphabetic || was.search.all_apps != now.search.all_apps {
+            crate::views::start::folders(&mut self.st);
+        }
         if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps {
             self.windows();
         }
@@ -3120,12 +3126,14 @@ mod tests {
     }
 
     fn click_where(app: &mut App, target: impl Fn(&crate::ui::Spot) -> bool) {
-        use crate::win::Button;
+        press_where(app, crate::win::Button::Left, target);
+    }
+    fn press_where(app: &mut App, button: crate::win::Button, target: impl Fn(&crate::ui::Spot) -> bool) {
         app.settle();
         let s = &app.screens[0];
-        let (slot, page) = [Slot::Pop, Slot::Sheet, Slot::Bar(Island::Workspace), Slot::Bar(Island::Pill), Slot::Bar(Island::Apps), Slot::Bar(Island::Status)]
+        let (slot, page) = [Slot::Menu, Slot::Pop, Slot::Sheet, Slot::Bar(Island::Workspace), Slot::Bar(Island::Pill), Slot::Bar(Island::Apps), Slot::Bar(Island::Status)]
             .into_iter()
-            .find_map(|slot| s.surface(slot).filter(|p| Some(&p.what) == app.panel()).map(|p| (slot, &p.page)))
+            .find_map(|slot| s.surface(slot).filter(|p| Some(&p.what) == app.shown.menu.as_ref().map(|m| &m.what).or_else(|| app.panel())).map(|p| (slot, &p.page)))
             .unwrap();
         let (place, r) = page
             .order()
@@ -3138,8 +3146,8 @@ mod tests {
         assert_eq!(s.hit(&app.st, r.cx(), r.cy()), Some((slot, Some(place))));
         let (x, y) = (s.m.x + (r.cx() * s.scale).round() as i32, s.m.y + (r.cy() * s.scale).round() as i32);
         let hwnd = s.input;
-        app.input(Ev::Press(hwnd, Button::Left, x, y));
-        app.input(Ev::Release(hwnd, Button::Left, x, y));
+        app.input(Ev::Press(hwnd, button, x, y));
+        app.input(Ev::Release(hwnd, button, x, y));
     }
     fn exercise_island(app: &mut App) {
         use crate::win::Button;
@@ -3178,6 +3186,55 @@ mod tests {
         use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN, VK_UP};
         assert!(app.run.hands_off && app.st.todos.is_empty());
         app.open(What::Start, None, None);
+        {
+            use smooth_core::config::AppCategory;
+            let original = std::mem::take(&mut app.st.apps);
+            let bar = app.st.cfg.bar.clone();
+            let search = app.st.cfg.search.clone();
+            app.st.cfg.search.all_apps = true;
+            app.st.cfg.search.alphabetic = false;
+            app.st.cfg.bar.start_pins = Some(vec![]);
+            app.st.apps = ["Bandizip", "7-Zip", "聊天"].map(|n| os::apps::App { name: n.into(), id: n.into(), ..Default::default() }).to_vec();
+            crate::views::start::regroup(&mut app.st);
+            app.dirty |= topic::ALL;
+            click(app, |a| matches!(a, Act::StartFolder(Some(AppCategory::Files))));
+            app.settle();
+            assert_eq!(app.st.folder, Some(AppCategory::Files));
+            app.typed('B');
+            app.settle();
+            assert!(app.st.searching());
+            app.input(Ev::Key(VK_ESCAPE.0));
+            app.settle();
+            assert!(!app.st.searching() && app.st.folder == Some(AppCategory::Files));
+            app.input(Ev::Key(VK_ESCAPE.0));
+            app.settle();
+            assert!(app.st.folder.is_none() && app.panel() == Some(&What::Start));
+            click(app, |a| matches!(a, Act::StartList(true)));
+            app.settle();
+            assert!(app.st.cfg.search.alphabetic);
+            click(app, |a| matches!(a, Act::StartList(false)));
+            click(app, |a| matches!(a, Act::StartFolder(Some(AppCategory::Files))));
+            click(app, |a| matches!(a, Act::StartFolder(None)));
+            click(app, |a| matches!(a, Act::StartFolder(Some(AppCategory::Files))));
+            press_where(app, crate::win::Button::Right, |s| matches!(&s.act,Act::Launch(id) if id=="7-Zip"));
+            click(app, |a| matches!(a,Act::Open(What::Menu(Menu::Categorize(id))) if id=="7-Zip"));
+            click(app, |a| matches!(a, Act::Categorize(_, Some(AppCategory::Chat))));
+            app.settle();
+            assert!(app.st.folders.iter().any(|(k, v)| *k == AppCategory::Chat && v == &[1]));
+            click(app, |a| matches!(a, Act::StartFolder(None)));
+            click(app, |a| matches!(a, Act::StartFolder(Some(AppCategory::Chat))));
+            press_where(app, crate::win::Button::Right, |s| matches!(&s.act,Act::Launch(id) if id=="7-Zip"));
+            click(app, |a| matches!(a, Act::Open(What::Menu(Menu::Categorize(_)))));
+            click(app, |a| matches!(a, Act::Categorize(_, None)));
+            app.settle();
+            assert!(app.st.folder.is_none());
+            assert_eq!(app.st.folders.iter().find(|(k, _)| *k == AppCategory::Files).unwrap().1.len(), 2);
+            app.st.apps = original;
+            app.st.cfg.search = search;
+            app.st.cfg.bar = bar;
+            crate::views::start::regroup(&mut app.st);
+            app.dirty |= topic::ALL;
+        }
         click(app, |a| matches!(a, Act::Commands));
         assert_eq!(app.st.result_count(), 14);
         app.input(Ev::Key(VK_UP.0));

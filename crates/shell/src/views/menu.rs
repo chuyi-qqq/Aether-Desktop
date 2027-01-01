@@ -323,6 +323,18 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             }
             v
         }
+        Menu::Categorize(id) => {
+            let Some(a) = st.app(id) else { return vec![i(g::BACK, tr("Back"), Act::None)] };
+            let selected = st.cfg.search.categories.get(id);
+            let auto = crate::catalog::automatic(a);
+            let source = if a.category.and_then(crate::catalog::native).is_some() { "Windows" } else { tr("Auto") };
+            let label = format!("{} · {}", source, super::start::category_name(auto));
+            let mut v = vec![i(if selected.is_none() { g::CHECK } else { g::RESTART }, &label, Act::Categorize(id.clone(), None)), None];
+            for &cat in smooth_core::config::AppCategory::ALL {
+                v.push(i(if selected == Some(&cat) { g::CHECK } else { g::FOLDER }, super::start::category_name(cat), Act::Categorize(id.clone(), Some(cat))));
+            }
+            v
+        }
         Menu::StartApp(id) => {
             let [run, pins, gone] = search::with_app(st, id);
             let mut v = vec![i(g::WINDOW, tr("Open"), Act::Launch(id.clone()))];
@@ -330,6 +342,9 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend(file_context(id));
             v.push(None);
             v.extend(pins.into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
+            if st.cfg.search.all_apps && st.folders.iter().any(|(_, list)| list.iter().any(|&index| st.apps[index].id == *id)) {
+                v.push(i(g::FOLDER, tr("Move to category…"), Act::Open(What::Menu(Menu::Categorize(id.clone())))));
+            }
             if !gone.is_empty() {
                 v.push(None);
                 v.extend(gone.into_iter().map(|(glyph, label, act)| bad(glyph, label, act)));
@@ -456,7 +471,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
     let w = v.iter().flatten().map(|i| sh.measure(&i.label, 13.0, if i.glyph == QUESTION { 600 } else { 400 }, None).0 - if i.glyph == QUESTION { 28.0 } else { 0.0 });
     let w = w.fold(120.0, f32::max).min(320.0);
     let height = rows_height(&v) + 14.;
-    (w.ceil() + 68., if *m == Menu::Input { height.min((ctx.h - 32.).max(80.)) } else { height })
+    (w.ceil() + 68., if matches!(m, Menu::Input | Menu::StartApp(_) | Menu::Categorize(_)) { height.min((ctx.h - 32.).max(80.)) } else { height })
 }
 fn rows_height(v: &[Option<Item>]) -> f32 {
     v.iter().map(|i| if i.is_some() { ROW } else { GAP }).sum()
@@ -464,14 +479,14 @@ fn rows_height(v: &[Option<Item>]) -> f32 {
 pub fn draw(ui: &mut Ui, m: &Menu) {
     let a = ui.p.area().inset(7., 7.);
     let rows = items(ui.st, ui.ctx.monitor, m);
-    if *m == Menu::Input && rows_height(&rows) > a.h + 0.5 {
+    if matches!(m, Menu::Input | Menu::StartApp(_) | Menu::Categorize(_)) && rows_height(&rows) > a.h + 0.5 {
         ui.out.body = Some((a, rows_height(&rows)));
         return;
     }
     draw_rows(ui, a, rows);
 }
-pub fn input_body(ui: &mut Ui) {
-    draw_rows(ui, ui.p.area(), items(ui.st, ui.ctx.monitor, &Menu::Input))
+pub fn body(ui: &mut Ui, m: &Menu) {
+    draw_rows(ui, ui.p.area(), items(ui.st, ui.ctx.monitor, m))
 }
 fn draw_rows(ui: &mut Ui, mut a: smooth_core::Rect, rows: Vec<Option<Item>>) {
     let c = ui.c;
@@ -486,7 +501,7 @@ fn draw_rows(ui: &mut Ui, mut a: smooth_core::Rect, rows: Vec<Option<Item>>) {
             ui.text(&i.label, r.inset(11.0, 0.0), 13.0, 600, c.text);
             continue;
         }
-        let profile = matches!(i.act, Act::Input(crate::indicator::Action::Select(_)));
+        let profile = matches!(i.act, Act::Input(crate::indicator::Action::Select(_)) | Act::Categorize(..));
         let on = profile && i.glyph == g::CHECK;
         if on {
             ui.p.fill(r, 11., c.accent.alpha(0.14));

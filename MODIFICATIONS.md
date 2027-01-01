@@ -1,6 +1,11 @@
-# Aether Desktop 0.5.0-preview.13 修改说明
+# Aether Desktop 0.5.0-preview.14 修改说明
 
-Aether Desktop contributors 于 2026-12-27 至 2027-01-01 修改 [fursonek / Smooth 0.6.0](https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f)。保留上游许可和原作者信息，详见[来源与致谢](CREDITS.md)。
+Aether Desktop contributors 于 2026-12-27 至 2027-01-02 修改 [fursonek / Smooth 0.6.0](https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f)。保留上游许可和原作者信息，详见[来源与致谢](CREDITS.md)。
+
+## 0.5.0-preview.14 · 2027-01-02，开始菜单应用库
+
+- 修改 core 的搜索配置与多语言文本，保留老版配置兼容。修改 platform 的应用标识读取，保留系统工具的相对路径，不保留快捷方式参数。
+- 在 shell 后台任务中读取并匹配 Windows 自带的开始菜单分类表。增加分类文件夹、应用移动菜单、列表切换、内容过渡与返回位置恢复。补充配置、分组、系统分类和交互测试。沿用现有 windows 依赖，启用存储压缩接口。
 
 ## 0.5.0-preview.13 · 2027-01-01，星屿与桌面交互
 

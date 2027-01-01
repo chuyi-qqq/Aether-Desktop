@@ -129,6 +129,42 @@ impl App {
                     self.reveal = true;
                 }
             }
+            Act::StartList(alpha) => {
+                if self.st.cfg.search.alphabetic != alpha {
+                    self.st.folder = None;
+                    self.st.library_scroll = 0.;
+                    self.show_focus(None);
+                    self.set(|c| c.search.alphabetic = alpha);
+                }
+            }
+            Act::StartFolder(cat) => {
+                if cat.is_some_and(|k| !self.st.folders.iter().any(|(key, _)| *key == k)) {
+                    return;
+                }
+                if cat.is_some() {
+                    self.st.library_scroll = self.screens.iter().find(|s| s.m.id == at.monitor).and_then(|s| s.surface(at.slot)).map_or(0., |s| s.page.scroll_position());
+                }
+                self.st.folder = cat;
+                self.show_focus(None);
+                self.set_field(Some(Field::Search));
+                self.hover = None;
+                self.dirty |= topic::VIEW;
+            }
+            Act::StartMorePins => {
+                self.st.more_pins = !self.st.more_pins;
+                self.dirty |= topic::VIEW;
+            }
+            Act::Categorize(id, category) => {
+                if self.st.app(&id).is_some() {
+                    self.set(|c| {
+                        if let Some(k) = category {
+                            c.search.categories.insert(id, k);
+                        } else {
+                            c.search.categories.remove(&id);
+                        }
+                    });
+                }
+            }
             Act::JumpStart(y) => {
                 if let Some(s) = self.screens.iter_mut().find(|screen| screen.m.id == at.monitor) {
                     let _ = s.with(&self.st, self.motion, at.slot, |cx, p| p.page.jump(cx, &p.what, y));

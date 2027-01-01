@@ -448,6 +448,10 @@ impl Page {
                     let was = self.body.take();
                     let mut b = Body::new(cx, &self.root, area, total)?;
                     if swap {
+                        if matches!(w, What::Start) && cx.st.folder.is_none() && !cx.st.cfg.search.alphabetic {
+                            b.scroll = cx.st.library_scroll.clamp(0., b.limit());
+                            glide(&b.scroller, 0., -(b.scroll * k).round(), None)?;
+                        }
                         if matches!(w, What::Settings(_)) && self.out.settings_hits.is_none() {
                             b.scroll = (cx.st.setting_target.unwrap_or_default() - 40.).clamp(0., b.limit());
                             glide(&b.scroller, 0., -(b.scroll * k).round(), None)?;
@@ -918,6 +922,10 @@ impl Page {
                 self.show_body(cx, w, r)
             }
         }
+    }
+
+    pub fn scroll_position(&self) -> f32 {
+        self.body.as_ref().map_or(0., |b| b.scroll)
     }
 
     pub fn reopen(&mut self, cx: &Cx, w: &What) -> Result<()> {

@@ -125,7 +125,7 @@ pub fn topics(w: &What) -> u32 {
         What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA,
         What::Carried(_) => APPS | ICONS,
         What::Menu(Menu::Control(_)) => VIEW | NET | SOUND | POWER | MEDIA | TIMER | LISTS | APPS | LIMITS | NOTES | TRAY,
-        What::Menu(Menu::App(_) | Menu::StartApp(_)) => VIEW | APPS,
+        What::Menu(Menu::App(_) | Menu::StartApp(_) | Menu::Categorize(_)) => VIEW | APPS,
         What::Menu(Menu::Stash(_)) => VIEW | LISTS,
         What::Menu(Menu::Tray(..) | Menu::Confirm(Confirm::TrayProcess(..))) => VIEW | TRAY,
         What::Menu(Menu::Input) => VIEW | INPUT,
@@ -186,7 +186,8 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Calendar => ("calendar".into(), st.day.days().to_string()),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
-        What::Start => (format!("start{}", st.searching()), String::new()),
+        What::Start if !st.searching() => ("startfalse".into(), format!("{}:{:?}", st.cfg.search.alphabetic, st.folder)),
+        What::Start => ("starttrue".into(), String::new()),
         What::Settings(p) => ("settings".into(), if st.draft(Field::SettingsSearch).trim().is_empty() { format!("{p:?}") } else { "find".into() }),
         w => (format!("{w:?}"), String::new()),
     };
@@ -291,7 +292,7 @@ fn complete_menu(ui: &mut Ui, w: &What) {
 /// The scrolled part, if `draw` declared one. The area is as wide as the window onto it.
 pub fn body(ui: &mut Ui, w: &What) {
     match w {
-        What::Menu(Menu::Input) => menu::input_body(ui),
+        What::Menu(m @ (Menu::Input | Menu::Categorize(_) | Menu::StartApp(_))) => menu::body(ui, m),
         What::Home => home::body(ui, None),
         What::Calendar => home::agenda(ui),
         What::Todos => home::body(ui, Some(Tab::Todo)),

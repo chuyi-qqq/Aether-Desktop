@@ -100,11 +100,35 @@ pub fn run(args: &[String]) -> Result<()> {
             }
         }
         let name = args.first().map_or("bar", |s| s.as_str());
-        if name == "start" && smooth_core::i18n::tag().starts_with("zh") {
+        if matches!(name, "start" | "start-az" | "start-folder") && smooth_core::i18n::tag().starts_with("zh") {
             for (a, new) in st.apps.iter_mut().zip(["文件资源管理器", "记事本", "计算器", "画图", "终端", "Microsoft Edge", "便笺", "设置"]) {
                 a.name = new.into();
             }
-            st.app_groups = crate::views::start::groups(&st.apps);
+        }
+        if matches!(name, "start" | "start-az" | "start-folder") {
+            let zh = smooth_core::i18n::tag().starts_with("zh");
+            let windows = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
+            for (exe, en, cn, category) in [
+                ("taskmgr", "Task Manager", "任务管理器", 5),
+                ("cleanmgr", "Disk Cleanup", "磁盘清理", 5),
+                ("regedit", "Registry Editor", "注册表编辑器", 5),
+                ("magnify", "Magnifier", "放大镜", 1),
+                ("control", "Control Panel", "控制面板", 5),
+                ("charmap", "Character Map", "字符映射表", 9),
+                ("mstsc", "Remote Desktop", "远程桌面连接", 9),
+                ("cmd", "Command Prompt", "命令提示符", 15),
+                ("sndvol", "Volume Mixer", "音量合成器", 16),
+                ("wmplayer", "Media Player", "媒体播放器", 16),
+                ("osk", "On-Screen Keyboard", "屏幕键盘", 1),
+            ] {
+                let id = match exe {
+                    "regedit" => format!(r"{windows}\regedit.exe"),
+                    "wmplayer" => "Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic".into(),
+                    _ => format!(r"{windows}\System32\{exe}.exe"),
+                };
+                st.apps.push(os::apps::App { id, name: if zh { cn } else { en }.into(), category: Some(category), ..Default::default() });
+            }
+            crate::views::start::regroup(&mut st);
         }
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
@@ -129,6 +153,9 @@ pub fn run(args: &[String]) -> Result<()> {
             eprintln!("unknown view: {name}");
             std::process::exit(2);
         };
+        if name == "start-folder" {
+            st.folder = Some(smooth_core::config::AppCategory::System);
+        }
         let out = args.get(1).cloned().unwrap_or("out.png".into());
         // The first pass finds out which pictures are needed.
         for _ in 0..2 {
@@ -224,6 +251,16 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Start
         }
         "start" => What::Start,
+        "start-az" => {
+            st.folder = None;
+            st.cfg.search.alphabetic = true;
+            What::Start
+        }
+        "start-folder" => {
+            st.folder = Some(smooth_core::config::AppCategory::Office);
+            What::Start
+        }
+        "menu-category" => What::Menu(Menu::Categorize("Notes".into())),
         "tools" | "tools-rate" | "tools-day" | "tools-interval" | "tools-colour" | "tools-invalid" => {
             let query = match name {
                 "tools-rate" => "100 Mbps → MB/s",
@@ -765,7 +802,7 @@ pub(crate) fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> Sta
         app("Notes", "Notes", ""),
         app("windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel", "Settings", ""),
     ];
-    st.app_groups = crate::views::start::groups(&st.apps);
+    crate::views::start::regroup(&mut st);
     let notes = &mut st.apps[6];
     (notes.target, notes.remove) = (r"C:\Program Files\Notes\notes.exe".into(), Remove::Entry(Entry { name: "Notes".into(), ..Default::default() }));
     let ids: Vec<String> = st.apps.iter().map(|a| a.id.clone()).collect();
@@ -974,6 +1011,9 @@ mod control_tests {
             let ctx = Ctx { tools: true, apps: 4, monitor: 1, w, h };
             for name in [
                 "start",
+                "start-folder",
+                "start-az",
+                "menu-category",
                 "commands",
                 "commands-filter",
                 "commands-empty",
@@ -1159,6 +1199,18 @@ mod control_tests {
                             views::body(&mut body, &v);
                             for spot in &body.out.spots {
                                 check(spot.r, a.w, total);
+                            }
+                            if name.starts_with("start") {
+                                let hits = &body.out.spots;
+                                for s in hits {
+                                    assert_eq!(hits.iter().filter(|other| other.r.contains(s.r.cx(), s.r.cy())).count(), 1);
+                                }
+                                let folders = hits.iter().filter(|s| matches!(s.act, Act::StartFolder(Some(_)))).count();
+                                assert_eq!(folders, if name == "start" { st.folders.len() } else { 0 });
+                                if name == "start-folder" {
+                                    assert_eq!(hits.len(), 2);
+                                    assert!(hits.iter().all(|s| matches!((&s.act,&s.alt),(Act::Launch(id),Act::Open(What::Menu(Menu::StartApp(menu)))) if id==menu)));
+                                }
                             }
                             if name.starts_with("sound") || name == "wifi" || name.starts_with("bluetooth") {
                                 let hits = &body.out.spots;
@@ -1386,6 +1438,9 @@ mod control_tests {
                 cases.push(What::CodexDone);
                 let states = [
                     "start",
+                    "start-folder",
+                    "start-az",
+                    "menu-category",
                     "commands",
                     "commands-filter",
                     "commands-empty",
@@ -1472,6 +1527,11 @@ mod control_tests {
                             return;
                         }
                         points += 1;
+                        if let What::Menu(Menu::Categorize(id)) = &v {
+                            assert!(matches!(&spot.act,Act::Categorize(app,_) if app==id));
+                            assert!(matches!(spot.role, Role::Radio(_)) && matches!(spot.alt, Act::None));
+                            return;
+                        }
                         match &spot.alt {
                             Act::Open(menu @ What::Menu(_)) => {
                                 let (mw, mh) = views::size(&st, &gfx.shared, ctx, menu);

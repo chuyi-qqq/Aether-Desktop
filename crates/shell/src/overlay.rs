@@ -1214,7 +1214,8 @@ mod tests {
         st.monitor = m.id;
         let mut tray = smooth_platform::tray::Icon::default();
         st.apps = ('A'..='Z').map(|c| smooth_platform::apps::App { name: c.to_string(), id: format!("sample-{c}"), ..Default::default() }).collect();
-        st.app_groups = views::start::groups(&st.apps);
+        views::start::regroup(&mut st);
+        st.cfg.search.alphabetic = true;
         tray.pin_key = "app:example".into();
         tray.tip = "Example".into();
         tray.image = Some(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());

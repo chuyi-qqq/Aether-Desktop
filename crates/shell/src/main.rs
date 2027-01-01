@@ -4,6 +4,7 @@ mod acts;
 mod aether;
 mod app;
 mod association;
+mod catalog;
 mod clips;
 mod completion;
 mod device;

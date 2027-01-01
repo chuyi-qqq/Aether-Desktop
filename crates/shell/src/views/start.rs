@@ -3,6 +3,7 @@
 use super::finish::Tone;
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::config::AppCategory;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 
@@ -90,6 +91,183 @@ pub fn groups(apps: &[smooth_platform::apps::App]) -> Vec<(char, Vec<usize>)> {
     }
     groups.into_iter().collect()
 }
+pub fn regroup(st: &mut State) {
+    st.app_groups = groups(&st.apps);
+    folders(st);
+}
+
+pub fn folders(st: &mut State) {
+    st.folders = AppCategory::ALL.iter().map(|&k| (k, Vec::new())).collect();
+    for &i in st.app_groups.iter().flat_map(|(_, v)| v) {
+        let a = &st.apps[i];
+        let category = st.cfg.search.categories.get(&a.id).copied().unwrap_or_else(|| crate::catalog::automatic(a));
+        if let Some((_, items)) = st.folders.iter_mut().find(|(k, _)| *k == category) {
+            items.push(i)
+        }
+    }
+    st.folders.retain(|(_, v)| !v.is_empty());
+    if st.cfg.search.alphabetic || !show_apps(st) || current(st).is_none() {
+        st.folder = None
+    }
+}
+pub fn category_name(category: AppCategory) -> &'static str {
+    use AppCategory::*;
+    match category {
+        Games => tr("Gaming"),
+        Chat => tr("Social"),
+        Media => tr("Music & video"),
+        Creative => tr("Creative"),
+        Office => tr("Productivity"),
+        Dev => tr("Development"),
+        Ai => tr("AI assistants"),
+        Web => tr("Browsers"),
+        Files => tr("File tools"),
+        Tools => tr("Utilities"),
+        System => tr("System tools"),
+        Life => tr("Lifestyle"),
+        Other => tr("Other apps"),
+    }
+}
+fn current(st: &State) -> Option<(AppCategory, &[usize])> {
+    let key = st.folder?;
+    st.folders.iter().find(|(k, _)| *k == key).map(|(_, v)| (key, v.as_slice()))
+}
+
+const FOLDER_ROW: f32 = 94.;
+const FOLDER_GAP: f32 = 10.;
+fn folder_columns(w: f32) -> usize {
+    if w >= 555. {
+        3
+    } else if w >= 350. {
+        2
+    } else {
+        1
+    }
+}
+fn grid_columns(w: f32) -> usize {
+    ((w / 93.) as usize).clamp(2, 6)
+}
+fn pin_count(st: &State) -> usize {
+    let n = st.cfg.bar.start_pins.as_ref().map_or_else(|| st.pins().len(), Vec::len);
+    if show_apps(st) && !st.more_pins {
+        n.min(COLS)
+    } else {
+        n
+    }
+}
+fn pin_height(st: &State) -> f32 {
+    let n = pin_count(st);
+    if n == 0 && show_apps(st) {
+        0.
+    } else {
+        30. + n.div_ceil(COLS).max(1) as f32 * TILE
+    }
+}
+fn recent_height(st: &State) -> f32 {
+    if recent(st) > 0 {
+        34. + recent(st).div_ceil(2) as f32 * 48.
+    } else {
+        0.
+    }
+}
+
+fn inside_height(count: usize, width: f32) -> f32 {
+    if count <= 4 {
+        count.div_ceil(2) as f32 * 64. + 8.
+    } else {
+        TILE * count.div_ceil(grid_columns(width)) as f32 + 8.
+    }
+}
+fn library(ui: &mut Ui, a: &mut Rect) -> f32 {
+    let st = ui.st;
+    let mut row = a.cut_top(48.).inset(2., 6.);
+    let total: usize = st.folders.iter().map(|(_, v)| v.len()).sum();
+    if let Some((cat, items)) = current(st) {
+        ui.button(row.cut_left(102.), Some(g::BACK), tr("Back"), Kind::Normal, Act::StartFolder(None));
+        row.cut_left(14.);
+        ui.text(&format!("{}   ·   {}", category_name(cat), items.len()), row, 16., 650, ui.c.text);
+        return inside_height(items.len(), a.w);
+    }
+    let alpha = st.cfg.search.alphabetic;
+    let tabs = row.cut_right(174.0f32.min(row.w * 0.52));
+    ui.segments(tabs, &[(tr("Categories").into(), !alpha, Act::StartList(false)), ("A–Z".into(), alpha, Act::StartList(true))]);
+    ui.text(&format!("{}   ·   {total}", tr("App library")), row.inset(4., 0.), 16., 650, ui.c.text);
+    let top = pin_height(st);
+    if alpha {
+        let first = top + recent_height(st) + 8.;
+        index(ui, a, first);
+        first + st.app_groups.iter().map(|(_, items)| section_size(items.len())).sum::<f32>()
+    } else {
+        top + 8. + FOLDER_ROW * st.folders.len().div_ceil(folder_columns(a.w)) as f32 + recent_height(st)
+    }
+}
+
+fn folder_card(ui: &mut Ui, r: Rect, cat: AppCategory, items: &[usize]) {
+    use AppCategory::*;
+    let c = ui.c;
+    let tone = match cat {
+        Games | Dev | Life => Tone::Iris,
+        Chat | Files | Tools => Tone::Mint,
+        Media | Creative => Tone::Rose,
+        System | Web | Other => Tone::Ocean,
+        Office | Ai => Tone::Amber,
+    };
+    let ink = ui.ink(tone);
+    let name = category_name(cat);
+    let label = format!("{name} · {}", items.len());
+    let spot = ui.spot(r, &label, 16., Act::StartFolder(Some(cat)));
+    spot.tip = Some(label);
+    if !ui.p.sees(r) {
+        return;
+    }
+    ui.slab(r, 16., c.card);
+    if ui.translucent() && ui.styled() {
+        ui.p.fill_gradient(r, 16., &[(0., ink.alpha(0.135)), (1., ink.alpha(0.015))], true);
+    }
+    let mut inner = r.inset(11., 0.);
+    let cover = inner.cut_left(64.).center(64., 64.);
+    let base = rect(cover.x, cover.y + 6., cover.w, 58.);
+    ui.p.fill(rect(cover.x, cover.y, 30., 18.), 6., ink.alpha(0.65));
+    ui.p.fill(base, 12., ink.alpha(0.58));
+    ui.p.fill(base.inset(4., 2.), 9., c.raised);
+    let face = rect(base.x, base.y + 5., base.w, base.h - 4.);
+    ui.p.fill(face, 11., c.raised);
+    ui.p.fill_gradient(face, 11., &[(0., ink.alpha(0.14)), (1., ink.alpha(0.31))], false);
+    ui.p.stroke(face, 11., 1. / ui.p.scale, smooth_core::color::Color::WHITE.alpha(if c.dark { 0.21 } else { 0.68 }));
+    for (n, &i) in items.iter().take(4).enumerate() {
+        let Some(app) = ui.st.apps.get(i) else { continue };
+        let id = ui.st.cfg.bar.icons.get(&app.id).unwrap_or(&app.id);
+        let pic = match items.len() {
+            1 => face.center(33., 33.),
+            2 => rect(face.x + 6. + n as f32 * 28., face.cy() - 12., 24., 24.),
+            _ => rect(face.x + 9. + (n % 2) as f32 * 26., face.y + 4.5 + (n / 2) as f32 * 24., 20., 20.),
+        };
+        ui.picture(&IconRef::App(id.clone()), pic)
+    }
+    inner.cut_left(12.);
+    let size = if ui.p.measure(name, 14., 650) > inner.w { 12. } else { 14. };
+    ui.text(name, rect(inner.x, r.cy() - 23., inner.w, 24.), size, 650, c.text);
+    let mut line = rect(inner.x, r.cy() + 4., inner.w, 20.);
+    ui.p.icon(g::RIGHT, line.cut_right(14.), 11., c.dim);
+    let count = match smooth_core::i18n::language_code() {
+        "zh-cn" => format!("{} 个应用", items.len()),
+        "zh-tw" => format!("{} 個應用程式", items.len()),
+        _ => format!("{} {}", items.len(), if items.len() == 1 { tr("App") } else { tr("Apps") }),
+    };
+    ui.text(&count, line, 12., 500, c.dim);
+}
+
+fn category_rows(ui: &mut Ui, a: &mut Rect) {
+    a.cut_top(8.);
+    let cols = folder_columns(a.w);
+    for chunk in ui.st.folders.chunks(cols) {
+        let row = a.cut_top(FOLDER_ROW);
+        for ((k, items), mut r) in chunk.iter().zip(row.columns(cols, FOLDER_GAP)) {
+            r.cut_bottom(FOLDER_GAP);
+            folder_card(ui, r, *k, items);
+        }
+    }
+}
 fn section_size(n: usize) -> f32 {
     GROUP + ITEM * n.div_ceil(2) as f32 + 6.
 }
@@ -169,11 +347,17 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
         let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
         return (800.0f32.min(ctx.w - 24.0), (PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD).min(ctx.h - 24.));
     }
-    let pins = pinned(st).len().div_ceil(COLS).clamp(1, 3) as f32;
-    let recent = if st.cfg.search.recent { st.recent.len().min(6).div_ceil(2) as f32 } else { 0.0 };
-    // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
-    let apps = if !show_apps(st) { 0.0 } else { 48.0 + 5.2 * ITEM };
-    let list = shortcuts_height(st, ctx) + 30.0 + pins * TILE + if recent > 0.0 { 34.0 + recent * 48.0 } else { 0.0 } + apps;
+    let width = 670.0f32.min(ctx.w - 24.) - PAD * 2.;
+    let list = shortcuts_height(st, ctx)
+        + if let Some((_, items)) = current(st) {
+            48. + inside_height(items.len(), width)
+        } else if show_apps(st) {
+            let folders = FOLDER_ROW * st.folders.len().div_ceil(folder_columns(width)) as f32;
+            let content = if st.cfg.search.alphabetic { FOLDER_ROW * 4. } else { (folders + recent_height(st)).min(4. * FOLDER_ROW) };
+            48. + content + 8. + pin_height(st).min(TILE + 30.)
+        } else {
+            pin_height(st).min(3. * TILE + 30.) + recent_height(st)
+        };
     (670.0f32.min(ctx.w - 24.), (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
 }
 
@@ -292,12 +476,7 @@ pub fn draw(ui: &mut Ui) {
     }
     let mut foot = a.cut_bottom(40.0);
     a.cut_bottom(10.0);
-    let mut list = 30. + pinned(st).len().div_ceil(COLS).max(1) as f32 * TILE + if recent(st) > 0 { 34. + recent(st).div_ceil(2) as f32 * 48. } else { 0. };
-    if show_apps(st) {
-        list += 42.;
-        index(ui, &mut a, list);
-        list += st.app_groups.iter().map(|(_, items)| section_size(items.len())).sum::<f32>();
-    }
+    let list = if show_apps(st) { library(ui, &mut a) } else { pin_height(st) + recent_height(st) };
     ui.out.body = Some((a, list));
 
     let me = foot.cut_left(260.0f32.min(foot.w - 128.));
@@ -356,15 +535,59 @@ pub fn body(ui: &mut Ui) {
     }
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
-    section(ui, a.cut_top(30.).inset(6., 0.), g::PIN, tr("Pinned"));
-    let pins = pinned(st);
-    if pins.is_empty() {
-        ui.text(tr("Right-click an app to pin it here"), a.cut_top(TILE).inset(6.0, 0.0), 13.0, 400, c.faint);
-    }
-    for row in pins.chunks(COLS) {
-        for (id, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
-            tile(ui, r, id);
+    if let Some((_, items)) = current(st) {
+        a.cut_top(8.);
+        if items.len() <= 4 {
+            let columns = items.len().min(2);
+            for row in items.chunks(columns) {
+                for (&i, mut r) in row.iter().zip(a.cut_top(64.).columns(columns, 8.)) {
+                    let app = &st.apps[i];
+                    r.cut_bottom(6.);
+                    ui.slab(r, 14., c.card);
+                    let hit = ui.spot(r, &app.name, 14., Act::Launch(app.id.clone()));
+                    hit.alt = Act::Open(What::Menu(Menu::StartApp(app.id.clone())));
+                    hit.tip = Some(app.name.clone());
+                    let key = st.cfg.bar.icons.get(&app.id).unwrap_or(&app.id);
+                    ui.picture(&IconRef::App(key.clone()), r.cut_left(60.).center(34., 34.));
+                    r.cut_right(10.);
+                    ui.text(&app.name, r, 14., 550, c.text);
+                }
+            }
+            return;
         }
+        let columns = grid_columns(a.w);
+        for row in items.chunks(columns) {
+            for (&i, r) in row.iter().zip(a.cut_top(TILE).columns(columns, 0.)) {
+                if let Some(app) = st.apps.get(i) {
+                    tile(ui, r, &app.id);
+                }
+            }
+        }
+        return;
+    }
+    let pins = pinned(st);
+    if pin_height(st) > 0. {
+        let mut head = a.cut_top(30.).inset(6., 0.);
+        if pins.len() > COLS && show_apps(st) {
+            let key = head.cut_right(114.);
+            let glyph = if st.more_pins { g::UP } else { g::DOWN };
+            let label = if st.more_pins { tr("Show less").into() } else { format!("{}  +{}", tr("more"), pins.len() - COLS) };
+            ui.p.icon(glyph, rect(key.right() - 16., key.y, 16., key.h), 11., c.dim);
+            ui.right(&label, rect(key.x, key.y, key.w - 22., key.h), 12., 550, c.dim);
+            ui.spot(key, &label, 10., Act::StartMorePins);
+        }
+        section(ui, head, g::PIN, tr("Pinned"));
+        if pins.is_empty() {
+            ui.text(tr("Right-click an app to pin it here"), a.cut_top(TILE).inset(6.0, 0.0), 13.0, 400, c.faint);
+        }
+        for row in pins[..pin_count(st)].chunks(COLS) {
+            for (id, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
+                tile(ui, r, id);
+            }
+        }
+    }
+    if show_apps(st) && !st.cfg.search.alphabetic {
+        category_rows(ui, &mut a)
     }
     if recent(st) > 0 {
         section(ui, a.cut_top(34.).inset(6., 0.), g::CLOCK, tr("Recent"));
@@ -382,12 +605,10 @@ pub fn body(ui: &mut Ui) {
             }
         }
     }
-    if !show_apps(st) {
+    if !show_apps(st) || !st.cfg.search.alphabetic {
         return;
     }
-    let mut top = a.cut_top(42.).inset(6., 0.);
-    ui.right(&st.app_groups.iter().map(|(_, items)| items.len()).sum::<usize>().to_string(), top.cut_right(100.), 12., 450, c.dim);
-    section(ui, top, g::APPS, tr("All apps"));
+    a.cut_top(8.);
     for (letter, items) in &st.app_groups {
         let mut band = a.cut_top(GROUP).inset(6., 0.);
         let badge = band.cut_left(25.).center(24., 24.);
@@ -657,6 +878,25 @@ fn results(ui: &mut Ui, mut a: Rect) {
 #[cfg(test)]
 mod group_tests {
     use super::*;
+    #[test]
+    fn category_view_is_a_partition_and_respects_overrides() {
+        use AppCategory::*;
+        let mut st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: false, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        st.apps = ["ChatGPT", "Bandizip", "Uninstall", "Calculator"].map(|name| smooth_platform::apps::App { name: name.into(), id: name.into(), ..Default::default() }).to_vec();
+        st.apps[0].category = Some(3);
+        regroup(&mut st);
+        assert_eq!(st.folders, [(Games, vec![0]), (Files, vec![1]), (Tools, vec![3])]);
+        st.folder = Some(Games);
+        st.cfg.search.categories.insert("ChatGPT".into(), Files);
+        folders(&mut st);
+        assert_eq!(st.folder, None);
+        assert_eq!(st.folders, [(Files, vec![1, 0]), (Tools, vec![3])]);
+        st.cfg.search.categories.clear();
+        st.apps.remove(1);
+        regroup(&mut st);
+        assert_eq!(st.folders, [(Games, vec![0]), (Tools, vec![2])]);
+    }
+
     #[test]
     fn drawer_skips_actions_without_renumbering_real_apps() {
         let names =

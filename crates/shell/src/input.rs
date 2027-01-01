@@ -985,6 +985,9 @@ impl App {
         }
         match k {
             VK_ESCAPE if menu => return self.close_menu(),
+            VK_ESCAPE | VK_BACK if self.panel() == Some(&What::Start) && self.st.folder.is_some() && !searching && self.st.draft(Field::Search).is_empty() => {
+                return self.act(Act::StartFolder(None), self.keyboard())
+            }
             VK_ESCAPE if self.st.editing_todo.is_some() => return self.cancel_todo_edit(),
             VK_ESCAPE if searching && self.st.quick_tools && self.st.draft(Field::Search).is_empty() => return self.act(Act::QuickTools(None), self.keyboard()),
             VK_ESCAPE => {

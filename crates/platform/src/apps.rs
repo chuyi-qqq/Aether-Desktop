@@ -31,6 +31,10 @@ pub struct App {
     pub remove: Remove,
     /// A secondary verb of an application. Keep it searchable, without retaining the arguments.
     pub action_only: bool,
+    pub category: Option<u8>,
+    /// Shell identity and relative Windows tool path. Never keep command-line arguments.
+    pub model: String,
+    pub tool: String,
 }
 
 fn prop(i: &IShellItem2, k: &PROPERTYKEY) -> String {
@@ -44,6 +48,24 @@ const fn package(pid: u32) -> PROPERTYKEY {
 const PACKAGE_PLACE: PROPERTYKEY = package(15);
 const PACKAGE_NAME: PROPERTYKEY = package(21);
 
+fn windows_tool(target: &str, args: &str, root: &str) -> String {
+    let path = target.to_lowercase();
+    let Some(relative) = path.strip_prefix(root).filter(|s| s.starts_with(r"\system32\") || s.starts_with(r"\syswow64\")) else { return String::new() };
+    let exe = relative.rsplit('\\').next().unwrap_or("");
+    if exe == "mmc.exe" {
+        for arg in args.split_whitespace() {
+            let file = arg.trim_matches('"').rsplit('\\').next().unwrap_or("").to_ascii_lowercase();
+            if file.ends_with(".msc") && file.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
+                return format!(r"\system32\{file}");
+            }
+        }
+    }
+    if matches!(exe, "cmd.exe" | "rundll32.exe" | "wscript.exe" | "cscript.exe" | "powershell.exe" | "msiexec.exe") && !args.is_empty() {
+        return String::new();
+    }
+    relative.to_owned()
+}
+
 fn secondary_action(target: &str, arguments: &str) -> bool {
     let exe = target.rsplit(['/', '\\']).next().unwrap_or("");
     let arg = arguments.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
@@ -51,6 +73,13 @@ fn secondary_action(target: &str, arguments: &str) -> bool {
         || (matches!(exe.to_ascii_lowercase().as_str(), "wetype_update.exe" | "wetype.exe") && matches!(arg.as_str(), "-url" | "-showfiletransfer"))
 }
 
+#[test]
+fn system_tool_identity_does_not_capture_shortcut_arguments() {
+    let w = r"c:\windows";
+    assert_eq!(windows_tool(r"C:\WINDOWS\system32\mmc.exe", r#"/s "%SystemRoot%\system32\eventvwr.msc""#, w), r"\system32\eventvwr.msc");
+    assert!(windows_tool(r"C:\Windows\System32\cmd.exe", "/k other.exe", w).is_empty());
+    assert!(windows_tool(r"C:\Windows.old\system32\mmc.exe", "eventvwr.msc", w).is_empty());
+}
 #[test]
 fn distinguish_launcher_actions_from_the_primary_entry() {
     assert!(secondary_action(r"C:\Apps\WeType_Update.exe", "-showFileTransfer"));
@@ -81,6 +110,7 @@ fn own_targets(v: Vec<(App, bool)>) -> Vec<App> {
 pub fn installed() -> Vec<App> {
     let read = || -> Result<Vec<(App, bool)>> {
         unsafe {
+            let root = std::env::var("SystemRoot").unwrap_or_default().to_lowercase();
             let folder: IShellItem = SHGetKnownFolderItem(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None)?;
             let list: IEnumShellItems = folder.BindToHandler(None, &BHID_EnumItems)?;
             let mut out = vec![];
@@ -101,6 +131,13 @@ pub fn installed() -> Vec<App> {
                     a.remove = removable(get(&PACKAGE_NAME));
                 }
                 let args = get(&PKEY_Link_Arguments);
+                a.tool = windows_tool(&a.target, &args, &root);
+                if !a.id.contains('!') {
+                    let model = get(&PKEY_AppUserModel_ID);
+                    if !model.eq_ignore_ascii_case(&a.id) {
+                        a.model = model;
+                    }
+                }
                 a.action_only = secondary_action(&a.target, &args);
                 out.push((a, !args.is_empty()));
             }

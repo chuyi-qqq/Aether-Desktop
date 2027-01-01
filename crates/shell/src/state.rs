@@ -2,7 +2,7 @@
 //! Everything the interface can show, and everything it can ask for.
 use smooth_compose::Bitmap;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{AppsOn, Config, Island};
+use smooth_core::config::{AppCategory, AppsOn, Config, Island};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -64,6 +64,7 @@ pub enum Quick {
 pub enum Menu {
     App(String),
     StartApp(String),
+    Categorize(String),
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
@@ -224,6 +225,10 @@ pub enum Act {
     Open(What),
     Toggle(What),
     JumpStart(f32),
+    StartList(bool),
+    StartFolder(Option<AppCategory>),
+    StartMorePins,
+    Categorize(String, Option<AppCategory>),
     FindSetting(Page, f32, usize),
     BackToSearch,
     ClearSettingsSearch,
@@ -514,6 +519,10 @@ pub struct State {
     /// The main one of the screens with a bar.
     pub main: isize,
     pub app_groups: Vec<(char, Vec<usize>)>,
+    pub folders: Vec<(AppCategory, Vec<usize>)>,
+    pub folder: Option<AppCategory>,
+    pub more_pins: bool,
+    pub library_scroll: f32,
     pub checking_managers: bool,
     pub integration: crate::association::Status,
     pub autostart: bool,
@@ -646,6 +655,10 @@ impl State {
             monitor: 0,
             main: 0,
             app_groups: vec![],
+            folders: vec![],
+            folder: None,
+            more_pins: false,
+            library_scroll: 0.,
             checking_managers: false,
             integration: Default::default(),
             autostart: false,

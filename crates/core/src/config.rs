@@ -16,6 +16,7 @@ macro_rules! choice {
     };
 }
 
+choice!(AppCategory { Games, Chat, Media, Creative, Office, Dev, Ai, Web, Files, Tools, System, Life, Other });
 choice!(Edge { Bottom, Top });
 choice!(DockAlign { Center, Left, Right });
 choice!(Desktop { Minimal, Dawn, Focus });
@@ -297,6 +298,8 @@ pub struct SearchCfg {
     pub recent: bool,
     /// Every app below the pins in Start; without it the search still finds them.
     pub all_apps: bool,
+    pub alphabetic: bool,
+    pub categories: BTreeMap<String, AppCategory>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -449,7 +452,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true }
+        Self { engine: Engine::Google, files: true, recent: true, all_apps: true, alphabetic: false, categories: BTreeMap::new() }
     }
 }
 impl Default for Alerts {
@@ -834,5 +837,19 @@ fn glass_finish_keeps_old_theme_accent_and_tint() {
                 assert_eq!(a.tint, old.tint);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod start_tests {
+    use super::*;
+    #[test]
+    fn start_layout_migrates_and_remembers_only_manual_choices() {
+        let mut c = Config::parse("[search]\nrecent = false\n");
+        assert!(!c.search.alphabetic && !c.search.recent && c.search.categories.is_empty());
+        c.search.alphabetic = true;
+        c.search.categories.insert(r"C:\Demo App\Launcher.exe".into(), AppCategory::Games);
+        c.search.categories.insert("Microsoft.Demo_123!Start".into(), AppCategory::Office);
+        assert_eq!(Config::parse(&toml::to_string(&c).unwrap()).search, c.search);
     }
 }
